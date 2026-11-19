@@ -14,7 +14,7 @@ APP      := build/Stamina.app
 CONFIG   ?= Release
 JOBS     ?= 4
 
-.PHONY: release license gen app run stop previews live test stats clean helper helper-uninstall diag
+.PHONY: icon release license gen app run stop previews live test stats clean helper helper-uninstall diag
 BTDIAG   := $(PKG)/.build/release/btdiag
 
 gen:
@@ -72,3 +72,7 @@ release:
 license:
 	cd $(PKG) && swift build -j $(JOBS) --scratch-path .build-dev --product licensetool -q
 	$(PKG)/.build-dev/debug/licensetool issue $(EMAIL)
+
+icon:
+	swiftc -O -o build/icongen Tools/icon/main.swift
+	build/icongen App/Assets.xcassets/AppIcon.appiconset

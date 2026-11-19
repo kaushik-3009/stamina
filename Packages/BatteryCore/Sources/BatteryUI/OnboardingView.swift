@@ -1,3 +1,4 @@
+import AppKit
 import BatteryCore
 import ServiceManagement
 import SwiftUI
@@ -60,7 +61,7 @@ public struct OnboardingView: View {
 
     var welcome: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: "battery.100percent.bolt").font(.system(size: 44)).foregroundStyle(.green)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
             Text("Welcome to Stamina").font(.title.weight(.semibold))
             Text("A tiny menu bar app that shows what's draining your battery, predicts how long it will last, and keeps it healthy with a charge limit.")
                 .foregroundStyle(.secondary)

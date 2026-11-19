@@ -1,3 +1,4 @@
+import AppKit
 import BatteryCore
 import ServiceManagement
 import SwiftUI
@@ -48,7 +49,7 @@ public struct SettingsView: View {
                 .tabItem { Label("Pro", systemImage: "star") }
 
             VStack(spacing: 6) {
-                Image(systemName: "battery.100percent.bolt").font(.system(size: 40)).foregroundStyle(.green)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
                 Text("Stamina").font(.title3.weight(.semibold))
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
                     .foregroundStyle(.secondary)

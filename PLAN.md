@@ -93,8 +93,8 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [x] Adaptive sampling: 10 s background, 2 s + live per-app while open.
       **Measured: 19 MB footprint, 0.0% CPU idle** (release)
 - [ ] Sleep/wake + overnight drain (NSWorkspace notifications)
-- [ ] App icon
-- [ ] Product name — "Battery Toolkit" clashes with mhaeuser's app; pick before launch
+- [x] App icon (Tools/icon, `make icon`)
+- [x] Product name: Stamina
 
 ### M3 — Charge control (helper)
 - [x] `ChargeControl` target: `ChargeConfig` (sanitised server-side), pure
