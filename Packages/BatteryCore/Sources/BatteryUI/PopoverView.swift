@@ -1,0 +1,386 @@
+import AppKit
+import BatteryCore
+import Charts
+import SwiftUI
+
+public struct PopoverActions {
+    public var openSettings: () -> Void = {}
+    public var quit: () -> Void = {}
+    public init(openSettings: @escaping () -> Void = {}, quit: @escaping () -> Void = {}) {
+        self.openSettings = openSettings; self.quit = quit
+    }
+}
+
+public struct PopoverView: View {
+    let state: DashboardState
+    let actions: PopoverActions
+    let initialAppRange: AppRange
+
+    public init(state: DashboardState, actions: PopoverActions = PopoverActions(), initialAppRange: AppRange = .now) {
+        self.state = state; self.actions = actions; self.initialAppRange = initialAppRange
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Header(state: state)
+            PowerTiles(state: state)
+            HistoryChart(points: state.history, limit: state.chargeLimit?.limit)
+            if !state.liveApps.isEmpty || !state.dayApps.isEmpty {
+                AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
+            }
+            if !AwakeList.group(state.keepingAwake).isEmpty {
+                AwakeList(assertions: state.keepingAwake)
+            }
+            Divider()
+            Footer(state: state, actions: actions)
+        }
+        .padding(16)
+        .frame(width: 340)
+    }
+}
+
+// MARK: - Header
+
+struct Header: View {
+    let state: DashboardState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(state.battery.map { "\($0.percent)%" } ?? "—")
+                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Spacer()
+                Label(modeLabel, systemImage: modeIcon)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(modeColor)
+            }
+            ChargeBar(percent: state.battery?.percent ?? 0, limit: state.chargeLimit?.limit, color: modeColor)
+            Text(state.statusLine)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    var modeLabel: String {
+        switch state.mode {
+        case .charging: "Charging"
+        case .onBattery: "Battery"
+        case .holding: "Paused"
+        case .full: "Full"
+        }
+    }
+    var modeIcon: String {
+        switch state.mode {
+        case .charging: "bolt.fill"
+        case .onBattery: "battery.75percent"
+        case .holding: "pause.circle.fill"
+        case .full: "checkmark.circle.fill"
+        }
+    }
+    var modeColor: Color {
+        switch state.mode {
+        case .charging: .green
+        case .onBattery: (state.battery?.percent ?? 100) <= 20 ? .orange : .primary
+        case .holding: .blue
+        case .full: .green
+        }
+    }
+}
+
+struct ChargeBar: View {
+    let percent: Int
+    let limit: Int?
+    let color: Color
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Capsule().fill(color.opacity(0.85))
+                    .frame(width: max(6, g.size.width * CGFloat(percent) / 100))
+                if let limit, limit < 100 {
+                    Rectangle().fill(.secondary)
+                        .frame(width: 2, height: g.size.height + 6)
+                        .offset(x: g.size.width * CGFloat(limit) / 100 - 1)
+                }
+            }
+        }
+        .frame(height: 8)
+    }
+}
+
+// MARK: - Power tiles
+
+struct PowerTiles: View {
+    let state: DashboardState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Tile(title: "Mac uses", value: Format.watts(state.systemWatts), icon: "laptopcomputer")
+            Tile(title: "Battery", value: batteryValue, icon: "battery.100percent")
+            Tile(title: "Charger", value: chargerValue, icon: "powerplug")
+        }
+    }
+
+    var batteryValue: String {
+        guard let w = state.battery?.batteryWatts else { return "—" }
+        if abs(w) < 0.05 { return "Idle" }
+        return (w > 0 ? "+" : "−") + Format.watts(w)
+    }
+
+    var chargerValue: String {
+        guard state.battery?.externalConnected == true else { return "—" }
+        let now = Format.watts(state.adapterWatts)
+        if let rated = state.battery?.adapter?.watts, let w = state.adapterWatts {
+            return String(format: "%.1f / %d W", w, rated)
+        }
+        return now
+    }
+}
+
+struct Tile: View {
+    let title: String
+    let value: String
+    let icon: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: icon)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(.body, design: .rounded).weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.6)))
+    }
+}
+
+// MARK: - History chart
+
+struct HistoryChart: View {
+    let points: [DashboardState.HistoryPoint]
+    let limit: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle("Last 24 hours")
+            if points.count < 2 {
+                Text("History fills in as the app runs.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 70)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.4)))
+            } else {
+                Chart {
+                    ForEach(points, id: \.time) { p in
+                        AreaMark(x: .value("Time", p.time), y: .value("%", p.percent))
+                            .foregroundStyle(.linearGradient(colors: [.green.opacity(0.35), .green.opacity(0.05)],
+                                                             startPoint: .top, endPoint: .bottom))
+                            .interpolationMethod(.monotone)
+                        LineMark(x: .value("Time", p.time), y: .value("%", p.percent))
+                            .foregroundStyle(.green)
+                            .interpolationMethod(.monotone)
+                    }
+                    if let limit, limit < 100 {
+                        RuleMark(y: .value("Limit", limit))
+                            .foregroundStyle(.secondary)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    }
+                }
+                .chartYScale(domain: 0...100)
+                .chartYAxis { AxisMarks(values: [0, 50, 100]) { AxisGridLine(); AxisValueLabel() } }
+                .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 6)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
+                .frame(height: 90)
+            }
+        }
+    }
+}
+
+// MARK: - App lists
+
+public enum AppRange: String, CaseIterable, Sendable { case now = "Now", day = "24 h" }
+
+struct AppSection: View {
+    let live: [DashboardState.AppRow]
+    let day: [DashboardState.AppRow]
+    @State private var range: AppRange
+
+    init(live: [DashboardState.AppRow], day: [DashboardState.AppRow], initial: AppRange) {
+        self.live = live; self.day = day
+        _range = State(initialValue: initial == .now && live.isEmpty ? .day : initial)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SectionTitle(range == .now ? "Using energy now" : "Average over 24 hours")
+                Spacer()
+                HStack(spacing: 2) {
+                    ForEach(AppRange.allCases, id: \.self) { r in
+                        Button { range = r } label: {
+                            Text(r.rawValue)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Capsule().fill(range == r ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear)))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            let apps = range == .now ? live : day
+            if apps.isEmpty {
+                Text(range == .now ? "Open apps appear here after a moment." : "Collecting — check back in a few minutes.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                AppList(apps: apps)
+            }
+        }
+    }
+}
+
+struct AppList: View {
+    let apps: [DashboardState.AppRow]
+
+    var body: some View {
+        let top = Array(apps.prefix(5))
+        let maxW = max(top.map(\.watts).max() ?? 0, 0.01)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(top) { app in
+                HStack(spacing: 8) {
+                    AppIcon(path: app.bundlePath)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(app.name).lineLimit(1)
+                            Spacer()
+                            Text(Format.watts(app.watts, digits: 2))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.callout)
+                        GeometryReader { g in
+                            Capsule().fill(.orange.opacity(0.7))
+                                .frame(width: max(3, g.size.width * app.watts / maxW))
+                        }
+                        .frame(height: 3)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct AppIcon: View {
+    let path: String?
+
+    @MainActor private static var cache: [String: NSImage] = [:]
+
+    var body: some View {
+        Image(nsImage: icon)
+            .resizable()
+            .frame(width: 20, height: 20)
+    }
+
+    @MainActor var icon: NSImage {
+        guard let path, FileManager.default.fileExists(atPath: path) else {
+            return NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil) ?? NSImage()
+        }
+        if let i = Self.cache[path] { return i }
+        let i = NSWorkspace.shared.icon(forFile: path)
+        i.size = NSSize(width: 20, height: 20)
+        Self.cache[path] = i
+        return i
+    }
+}
+
+struct AwakeList: View {
+    let assertions: [PowerAssertion]
+
+    struct Group { let name: String; let display: Bool; let reasons: String }
+
+    /// One row per app; drops powerd's own short-lived bookkeeping assertions.
+    static func group(_ list: [PowerAssertion]) -> [Group] {
+        let visible = list.filter { $0.processName != "powerd" }
+        var order: [String] = []
+        var byName: [String: [PowerAssertion]] = [:]
+        for a in visible {
+            if byName[a.processName] == nil { order.append(a.processName) }
+            byName[a.processName, default: []].append(a)
+        }
+        return order.prefix(4).map { name in
+            let items = byName[name] ?? []
+            var seen = Set<String>()
+            let reasons = items.map(\.name).filter { seen.insert($0).inserted }.joined(separator: ", ")
+            return Group(name: name, display: items.contains(where: \.keepsDisplayOn), reasons: reasons)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionTitle("Keeping your Mac awake")
+            ForEach(Self.group(assertions), id: \.name) { g in
+                HStack(spacing: 6) {
+                    Image(systemName: g.display ? "display" : "moon.zzz")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                    Text(g.name).font(.callout)
+                    Text(g.reasons).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Footer
+
+struct Footer: View {
+    let state: DashboardState
+    let actions: PopoverActions
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let b = state.battery {
+                Stat(icon: "heart", text: Format.percent(b.health))
+                Stat(icon: "arrow.triangle.2.circlepath", text: "\(b.cycleCount) cycles")
+                Stat(icon: "thermometer.medium", text: Format.celsius(b.temperature))
+            }
+            Spacer()
+            Button(action: actions.openSettings) { Image(systemName: "gearshape").contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .help("Settings")
+            Button(action: actions.quit) { Image(systemName: "power").contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .help("Quit")
+        }
+        .font(.caption)
+    }
+}
+
+struct Stat: View {
+    let icon: String
+    let text: String
+    var body: some View {
+        Label(text, systemImage: icon)
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+    }
+}
+
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .textCase(.uppercase)
+    }
+}

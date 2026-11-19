@@ -25,6 +25,7 @@ public final class Recorder {
     /// Latest instantaneous readings, for a live UI.
     public private(set) var latest: BatterySnapshot?
     public private(set) var latestSystemWatts: Double?
+    public private(set) var latestAdapterWatts: Double?
     public private(set) var latestApps: [AppUsage] = []
 
     public init(store: HistoryStore, flushInterval: TimeInterval = 60) {
@@ -47,6 +48,7 @@ public final class Recorder {
         latest = snap
         latestSystemWatts = sys ?? snap?.systemWatts
         if let s = latestSystemWatts { systemW.append(s) }
+        latestAdapterWatts = adapter ?? snap.flatMap { $0.systemPowerIn.map { Double($0) / 1000 } }
         if let a = adapter { adapterW.append(a) }
         if let s = snap { batteryW.append(s.batteryWatts) }
 

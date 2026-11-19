@@ -1,0 +1,78 @@
+import BatteryCore
+import Foundation
+
+/// Everything the menu bar and popover draw. A plain value so views are pure
+/// functions of it — which is what lets `uipreview` render every state to PNG.
+public struct DashboardState: Sendable, Equatable {
+    public struct AppRow: Sendable, Equatable, Identifiable {
+        public var id: String { name }
+        public var name: String
+        public var bundlePath: String?
+        public var watts: Double
+        public var cpuPercent: Double
+
+        public init(name: String, bundlePath: String? = nil, watts: Double, cpuPercent: Double = 0) {
+            self.name = name; self.bundlePath = bundlePath; self.watts = watts; self.cpuPercent = cpuPercent
+        }
+    }
+
+    public struct HistoryPoint: Sendable, Equatable {
+        public var time: Date
+        public var percent: Int
+        public var charging: Bool
+        public var systemWatts: Double?
+        public init(time: Date, percent: Int, charging: Bool, systemWatts: Double?) {
+            self.time = time; self.percent = percent; self.charging = charging; self.systemWatts = systemWatts
+        }
+    }
+
+    public var battery: BatterySnapshot?
+    public var systemWatts: Double?
+    public var adapterWatts: Double?
+    public var chargeLimit: NativeChargeLimit?
+    public var liveApps: [AppRow] = []
+    public var dayApps: [AppRow] = []          // average watts over the last 24 h
+    public var keepingAwake: [PowerAssertion] = []
+    public var system: SystemState?
+    public var history: [HistoryPoint] = []
+    public var error: String?
+
+    public init(battery: BatterySnapshot? = nil, systemWatts: Double? = nil, adapterWatts: Double? = nil,
+                chargeLimit: NativeChargeLimit? = nil, liveApps: [AppRow] = [], dayApps: [AppRow] = [],
+                keepingAwake: [PowerAssertion] = [], system: SystemState? = nil,
+                history: [HistoryPoint] = [], error: String? = nil) {
+        self.battery = battery; self.systemWatts = systemWatts; self.adapterWatts = adapterWatts
+        self.chargeLimit = chargeLimit; self.liveApps = liveApps; self.dayApps = dayApps
+        self.keepingAwake = keepingAwake; self.system = system; self.history = history; self.error = error
+    }
+
+    // MARK: Derived text
+
+    public enum PowerMode: Equatable { case charging, onBattery, holding, full }
+
+    public var mode: PowerMode {
+        guard let b = battery else { return .onBattery }
+        if !b.externalConnected { return .onBattery }
+        if b.isCharging { return .charging }
+        if b.isFullyCharged || b.percent >= 100 { return .full }
+        return .holding
+    }
+
+    /// One-line status under the big percentage.
+    public var statusLine: String {
+        guard let b = battery else { return error ?? "Reading battery…" }
+        switch mode {
+        case .charging:
+            let eta = b.timeToFull.map { " · \(Format.minutes($0)) to \(chargeLimit?.limit ?? 100)%" } ?? ""
+            return "Charging\(eta)"
+        case .onBattery:
+            if let m = b.timeToEmpty { return "On battery · \(Format.minutes(m)) left" }
+            return "On battery · estimating…"
+        case .holding:
+            if let lim = chargeLimit, b.percent >= lim.limit - 1 { return "Plugged in · held at \(lim.limit)% limit" }
+            return "Plugged in · not charging"
+        case .full:
+            return "Plugged in · fully charged"
+        }
+    }
+}

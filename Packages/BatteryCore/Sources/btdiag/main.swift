@@ -95,6 +95,9 @@ func printReport() {
         let spread = (cells.max() ?? 0) - (cells.min() ?? 0)
         print("  Cells             \(cells.map { "\($0)" }.joined(separator: " / ")) mV  (spread \(spread) mV)")
     }
+    if let lim = NativeChargeLimit.current() {
+        print("  macOS charge limit \(lim.limit)%  (\(lim.reason))")
+    }
     print("  Time to empty     \(fmtMinutes(s.timeToEmpty))")
     print("  Time to full      \(fmtMinutes(s.timeToFull))")
 

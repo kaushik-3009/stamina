@@ -166,3 +166,18 @@ struct ProcessSamplerTests {
         #expect(usage.contains { $0.pid == getpid() && $0.cpuSeconds > 0 })
     }
 }
+
+@Suite("NativeChargeLimit")
+struct NativeChargeLimitTests {
+    /// powerd's ChargeCtrlPolicy archive captured on macOS 27 (limit 80%).
+    static let archive = Data(base64Encoded: "YnBsaXN0MDDUAQIDBAUGBwpYJHZlcnNpb25ZJGFyY2hpdmVyVCR0b3BYJG9iamVjdHMSAAGGoF8QD05TS2V5ZWRBcmNoaXZlctEICVRyb290gAGoCwwSJCUpLzNVJG51bGzSDQ4PEVpOUy5vYmplY3RzViRjbGFzc6EQgAKAB9kTFBUOFhcYGRobHB0eHyAgHyNWcmVhc29uVW93bmVyWHNvY2xpbWl0VWRyYWluWnRlcm1pbmF0ZWRebm9DaGFyZ2VUb0Z1bGxdaXNFbmRPZkNoYXJnZVV0b2tlboADEaODEFCABgkICAmABF8QEW1hbnVhbENoYXJnZUxpbWl00iYOJyhcTlMudXVpZGJ5dGVzTxAQ8YXQTE4rRJ2Rk5in+6hasIAF0iorLC1aJGNsYXNzbmFtZVgkY2xhc3Nlc1ZOU1VVSUSiLC5YTlNPYmplY3TSKiswMV8QEENoYXJnZUN0cmxQb2xpY3miMi5fEBBDaGFyZ2VDdHJsUG9saWN50iorNDVeTlNNdXRhYmxlQXJyYXmjNDYuV05TQXJyYXkACAARABoAJAApADIANwBJAEwAUQBTAFwAYgBnAHIAeQB7AH0AfwCSAJkAnwCoAK4AuQDIANYA3ADeAOEA4wDlAOYA5wDoAOkA6wD/AQQBEQEkASYBKwE2AT8BRgFJAVIBVwFqAW0BgAGFAZQBmAAAAAAAAAIBAAAAAAAAADcAAAAAAAAAAAAAAAAAAAGg")!
+
+    @Test func parsesPowerdPolicy() {
+        let lim = NativeChargeLimit.parse(archive: Self.archive)
+        #expect(lim == NativeChargeLimit(limit: 80, reason: "manualChargeLimit"))
+    }
+
+    @Test func garbageIsNil() {
+        #expect(NativeChargeLimit.parse(archive: Data("nope".utf8)) == nil)
+    }
+}

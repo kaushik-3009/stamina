@@ -105,5 +105,11 @@ public struct AdapterInfo: Sendable, Codable, Equatable {
         public var voltage: Int
         public var maxCurrent: Int
         public var watts: Double { Double(voltage) * Double(maxCurrent) / 1_000_000 }
+        public init(voltage: Int, maxCurrent: Int) { self.voltage = voltage; self.maxCurrent = maxCurrent }
+    }
+
+    public init(watts: Int?, voltage: Int?, current: Int?, description: String?, isWireless: Bool, profiles: [PDProfile]) {
+        self.watts = watts; self.voltage = voltage; self.current = current
+        self.description = description; self.isWireless = isWireless; self.profiles = profiles
     }
 }

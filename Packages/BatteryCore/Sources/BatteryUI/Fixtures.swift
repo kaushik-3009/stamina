@@ -1,0 +1,60 @@
+import BatteryCore
+import Foundation
+
+/// Sample states for snapshot previews and tests.
+public enum Fixtures {
+    static let now = Date(timeIntervalSince1970: 1_795_000_000)
+
+    static func battery(percent: Int, charging: Bool, plugged: Bool, amps: Int, tte: Int? = nil, ttf: Int? = nil) -> BatterySnapshot {
+        BatterySnapshot(
+            timestamp: now, percent: percent, isCharging: charging, isFullyCharged: false,
+            externalConnected: plugged, notChargingReason: nil, slowChargingReason: nil,
+            designCapacity: 4382, fullChargeCapacity: 4011, nominalChargeCapacity: 4105,
+            remainingCapacity: 4011 * percent / 100, cycleCount: 212, designCycleCount: 1000,
+            voltage: 12_650, amperage: amps, temperature: 31.4, timeToEmpty: tte, timeToFull: ttf,
+            adapter: plugged ? AdapterInfo(watts: 70, voltage: 20_000, current: 3_500, description: "pd charger",
+                                           isWireless: false, profiles: []) : nil,
+            systemPowerIn: plugged ? 9_400 : 0, systemLoad: 7_900, batteryPower: nil
+        )
+    }
+
+    static func history(endingAt pct: Int) -> [DashboardState.HistoryPoint] {
+        (0..<96).map { i in
+            let t = now.addingTimeInterval(Double(i - 96) * 900)
+            let phase = Double(i) / 96
+            let p = phase < 0.35 ? 95 - Int(phase * 150) : phase < 0.5 ? 43 + Int((phase - 0.35) * 250) : 80 - Int((phase - 0.5) * 70)
+            return .init(time: t, percent: i == 95 ? pct : min(100, max(5, p)), charging: phase >= 0.35 && phase < 0.5, systemWatts: 6)
+        }
+    }
+
+    static let apps: [DashboardState.AppRow] = [
+        .init(name: "Google Chrome", bundlePath: "/Applications/Google Chrome.app", watts: 2.41, cpuPercent: 18),
+        .init(name: "Claude", bundlePath: "/Applications/Claude.app", watts: 1.12, cpuPercent: 9),
+        .init(name: "Zed", bundlePath: "/Applications/Zed.app", watts: 0.48, cpuPercent: 3),
+        .init(name: "WindowServer", watts: 0.31, cpuPercent: 4),
+        .init(name: "Spotify", bundlePath: "/Applications/Spotify.app", watts: 0.12, cpuPercent: 1),
+    ]
+
+    public static let all: [(String, DashboardState)] = [
+        ("on-battery", DashboardState(
+            battery: battery(percent: 62, charging: false, plugged: false, amps: -640, tte: 287),
+            systemWatts: 8.1, adapterWatts: nil, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
+            liveApps: apps, dayApps: apps.reversed().map { var a = $0; a.watts *= 0.6; return a }.sorted { $0.watts > $1.watts },
+            keepingAwake: [PowerAssertion(pid: 1, processName: "Claude", type: "NoDisplaySleepAssertion", name: "Video Wake Lock")],
+            history: history(endingAt: 62))),
+        ("charging", DashboardState(
+            battery: battery(percent: 47, charging: true, plugged: true, amps: 2100, ttf: 38),
+            systemWatts: 9.6, adapterWatts: 36.2, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
+            liveApps: Array(apps.prefix(3)), history: history(endingAt: 47))),
+        ("held-at-limit", DashboardState(
+            battery: battery(percent: 80, charging: false, plugged: true, amps: 0),
+            systemWatts: 7.4, adapterWatts: 7.2, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
+            history: history(endingAt: 80))),
+        ("first-launch", DashboardState(
+            battery: battery(percent: 100, charging: false, plugged: true, amps: 0),
+            systemWatts: 5.2, adapterWatts: 5.4)),
+        ("low-battery", DashboardState(
+            battery: battery(percent: 9, charging: false, plugged: false, amps: -1400, tte: 21),
+            systemWatts: 17.8, liveApps: apps, history: history(endingAt: 9))),
+    ]
+}

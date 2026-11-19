@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "BatteryCore", targets: ["BatteryCore"]),
+        .library(name: "BatteryUI", targets: ["BatteryUI"]),
         .executable(name: "btdiag", targets: ["btdiag"]),
     ],
     targets: [
@@ -21,6 +22,10 @@ let package = Package(
             dependencies: ["CSMC", "CIOReport"],
             linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("CoreGraphics")]
         ),
+        // SwiftUI views + live model. Views are pure functions of DashboardState.
+        .target(name: "BatteryUI", dependencies: ["BatteryCore"]),
+        // Renders every UI state to PNG — previews without Xcode.
+        .executableTarget(name: "uipreview", dependencies: ["BatteryUI"]),
         .executableTarget(
             name: "btdiag",
             dependencies: ["BatteryCore"]

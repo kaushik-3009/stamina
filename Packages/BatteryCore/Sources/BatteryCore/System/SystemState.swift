@@ -12,6 +12,10 @@ public struct PowerAssertion: Sendable, Equatable {
 
     /// Assertions that stop the display from sleeping are the expensive ones.
     public var keepsDisplayOn: Bool { type.contains("DisplaySleep") }
+
+    public init(pid: pid_t, processName: String, type: String, name: String) {
+        self.pid = pid; self.processName = processName; self.type = type; self.name = name
+    }
 }
 
 /// Display, lid, thermal and power-mode state that explains battery drain.

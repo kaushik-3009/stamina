@@ -1,0 +1,45 @@
+# XcodeGen spec — run `make gen`. The .xcodeproj is generated and not committed.
+name: BatteryToolkit
+options:
+  bundleIdPrefix: dev.batterytoolkit   # placeholder until the product name is final
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+packages:
+  BatteryCore:
+    path: Packages/BatteryCore
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    # Ad-hoc signing for local dev; Developer ID + notarization in M6.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+
+targets:
+  BatteryToolkit:
+    type: application
+    platform: macOS
+    sources: [App/Sources]
+    dependencies:
+      - package: BatteryCore
+        product: BatteryUI
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Battery Toolkit
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSUIElement: true                 # menu bar only, no Dock icon
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: ""
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.batterytoolkit.app
+        GENERATE_INFOPLIST_FILE: NO

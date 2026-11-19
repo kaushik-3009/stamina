@@ -159,7 +159,7 @@ public final class ProcessSampler {
         return (name, path, responsible)
     }
 
-    static func path(of pid: pid_t) -> String? {
+    public static func path(of pid: pid_t) -> String? {
         var buf = [CChar](repeating: 0, count: 4096)
         let n = proc_pidpath(pid, &buf, UInt32(buf.count))
         return n > 0 ? string(buf) : nil
@@ -172,7 +172,7 @@ public final class ProcessSampler {
     }
 
     /// Outermost "*.app" bundle in a path, e.g. ".../Google Chrome.app".
-    static func appBundle(_ path: String) -> String? {
+    public static func appBundle(_ path: String) -> String? {
         guard let range = path.range(of: ".app/") ?? (path.hasSuffix(".app") ? path.range(of: ".app", options: .backwards) : nil)
         else { return nil }
         return String(path[..<range.lowerBound]) + ".app"

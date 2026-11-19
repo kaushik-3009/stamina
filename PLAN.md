@@ -40,16 +40,20 @@ A native macOS menu bar app for battery health, charge control and
 Packages/BatteryCore/      Swift package — all hardware + logic, testable from CLI
   Sources/CSMC/            C structs + IOKit calls for the SMC
   Sources/BatteryCore/     Swift API
+  Sources/BatteryUI/       SwiftUI views (pure functions of DashboardState) + LiveModel
   Sources/btdiag/          Diagnostic CLI (dev tool)
-App/                       Menu bar app (XcodeGen project)          [M2]
+  Sources/uipreview/       Renders every UI state to PNG
+App/                       Menu bar app: Sources/ + Package.swift (SwiftPM build)
 Helper/                    Privileged daemon                        [M3]
-Tools/                     build, sign, snapshot-preview scripts    [M2]
-project.yml                XcodeGen spec                            [M2]
+Tools/bundle.sh            Wraps the SwiftPM binary into a signed .app
+project.yml                XcodeGen spec (same sources; signing/profiling)
+Makefile                   run · previews · live · test · stats · xcbuild
 ```
 
 **Dev workflow (no Xcode window needed):** edit in Zed / Claude Code →
-`xcodebuild` from the terminal → `make previews` renders UI snapshots to PNG →
-`xctrace` for profiling.
+`make run` (SwiftPM release build + bundle, ~18 s) → `make previews` /
+`make live` render UI snapshots to PNG → `make stats` for RAM/CPU →
+`make xcbuild` / `xctrace` when signing or profiling.
 
 ---
 
@@ -78,12 +82,19 @@ project.yml                XcodeGen spec                            [M2]
 - [ ] Sleep/wake events + overnight drain (NSWorkspace notifications in the app, M2)
 - [ ] CPU/GPU frequencies & residency (IOReport state channels)
 - [ ] Root-only process visibility via the helper (M3)
+- [x] Native charge limit read (powerd `ChargeCtrlPolicy` archive, unprivileged)
 
 ### M2 — Menu bar app
-- [ ] XcodeGen `project.yml`, app target, build/sign scripts
-- [ ] Menu bar item (live watts / %), popover with stats + top apps
-- [ ] Snapshot previews (`make previews` → PNGs of every UI state)
-- [ ] Settings window
+- [x] XcodeGen `project.yml` + SwiftPM app build (`make run`), ad-hoc signing
+- [x] Menu bar item (%, W, both, icon), popover: status, power tiles, 24 h chart
+      with limit line, top apps (Now / 24 h), "keeping awake", health footer
+- [x] Snapshot previews (`make previews` → 19 PNGs, light + dark; `make live`)
+- [x] Settings window (menu bar style, open at login, charge limit, about)
+- [x] Adaptive sampling: 10 s background, 2 s + live per-app while open.
+      **Measured: 19 MB footprint, 0.0% CPU idle** (release)
+- [ ] Sleep/wake + overnight drain (NSWorkspace notifications)
+- [ ] App icon
+- [ ] Product name — "Battery Toolkit" clashes with mhaeuser's app; pick before launch
 
 ### M3 — Charge control (helper)
 - [ ] Helper daemon via `SMAppService`, XPC with code-signing requirement

@@ -6,3 +6,7 @@ build/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 .build-dev/
+BatteryToolkit.xcodeproj/
+App/Info.plist
+previews/
+App/.build/
