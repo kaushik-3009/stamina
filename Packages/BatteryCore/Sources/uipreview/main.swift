@@ -36,6 +36,7 @@ func main() {
         Thread.sleep(forTimeInterval: 2)
         model.tick()
         render(PopoverView(state: model.state), dark: false, to: out.appendingPathComponent("live.png"))
+        render(PopoverView(state: model.state, tab: .apps), dark: false, to: out.appendingPathComponent("live-apps.png"))
         return
     }
 
@@ -44,8 +45,12 @@ func main() {
             render(PopoverView(state: state), dark: dark,
                    to: out.appendingPathComponent("popover-\(name)\(dark ? "-dark" : "").png"))
             if name == "on-battery" && !dark {
-                render(PopoverView(state: state, initialAppRange: .day), dark: false,
-                       to: out.appendingPathComponent("popover-\(name)-24h.png"))
+                render(PopoverView(state: state, tab: .apps), dark: false,
+                       to: out.appendingPathComponent("popover-\(name)-apps.png"))
+                render(PopoverView(state: state, initialAppRange: .day, tab: .apps), dark: false,
+                       to: out.appendingPathComponent("popover-\(name)-apps-24h.png"))
+                render(PopoverView(state: state, tab: .history), dark: false,
+                       to: out.appendingPathComponent("popover-\(name)-history.png"))
             }
         }
         for style in MenuBarStyle.allCases where name == "on-battery" || name == "charging" {

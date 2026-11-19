@@ -86,7 +86,7 @@ public enum HistoryStoreError: Error, CustomStringConvertible {
 public final class HistoryStore {
     private var db: OpaquePointer?
 
-    public static let schemaVersion: Int32 = 2
+    public static let schemaVersion: Int32 = 3
 
     /// Opens (or creates) the database. Pass nil for an in-memory store (tests, previews).
     public init(url: URL?) throws {
@@ -112,6 +112,13 @@ public final class HistoryStore {
         guard version < Self.schemaVersion else { return }
         if version < 1 { try migrateV1() }
         if version < 2 { try migrateV2() }
+        if version < 3 {
+            try exec("""
+            CREATE TABLE IF NOT EXISTS health_daily (
+                day INTEGER PRIMARY KEY, health REAL NOT NULL, cycles INTEGER NOT NULL
+            );
+            """)
+        }
         try exec("PRAGMA user_version = \(Self.schemaVersion)")
     }
 
@@ -307,6 +314,37 @@ public final class HistoryStore {
                          percentEnd: Int(sqlite3_column_int(st, 3)),
                          pluggedIn: sqlite3_column_int(st, 4) != 0,
                          wakeReason: sqlite3_column_type(st, 5) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 5)))
+        }
+    }
+
+    /// Per-hour summaries (hourly rollups + not-yet-rolled minute rows) since `since`.
+    public func hourSummaries(since: Date) throws -> [HourSummary] {
+        let t = Int(since.timeIntervalSince1970)
+        return try query("""
+            SELECT ts, minutes, battery_minutes, discharge_mwh FROM hourly WHERE ts >= ?
+            UNION ALL
+            SELECT ts / 3600 * 3600, COUNT(*), SUM(1 - external),
+                   SUM(CASE WHEN battery_mw < 0 AND external = 0 THEN -battery_mw ELSE 0 END) / 60.0
+            FROM samples WHERE ts >= ? GROUP BY ts / 3600
+            ORDER BY 1
+            """, [t, t]) { st in
+            HourSummary(start: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
+                        minutes: Int(sqlite3_column_int(st, 1)),
+                        batteryMinutes: Int(sqlite3_column_int(st, 2)),
+                        dischargeWh: (Self.optDouble(st, 3) ?? 0) / 1000)
+        }
+    }
+
+    /// One health reading per day (latest wins).
+    public func recordHealth(_ p: HealthPoint) throws {
+        let day = Int(Calendar.current.startOfDay(for: p.day).timeIntervalSince1970)
+        try run("INSERT OR REPLACE INTO health_daily (day, health, cycles) VALUES (?,?,?)", [day, p.health, p.cycles])
+    }
+
+    public func healthHistory() throws -> [HealthPoint] {
+        try query("SELECT day, health, cycles FROM health_daily ORDER BY day", []) { st in
+            HealthPoint(day: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
+                        health: sqlite3_column_double(st, 1), cycles: Int(sqlite3_column_int(st, 2)))
         }
     }
 

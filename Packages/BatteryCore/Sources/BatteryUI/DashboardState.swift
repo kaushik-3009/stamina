@@ -41,6 +41,16 @@ public struct DashboardState: Sendable, Equatable {
     public var helper: HelperStatus?
     public var insights: [Insight] = []
     public var breakdown: PowerBreakdown?
+    public var timeLeft: TimeEstimate?
+    public var timeToLimit: Int?
+    public var advice: ChargingAdvice?
+    public var healthForecast: HealthForecast?
+
+    /// The limit in force: ours if set, else macOS's, else 100.
+    public var effectiveLimit: Int {
+        if let l = helper?.config.limit, l < 100 { return l }
+        return chargeLimit?.limit ?? 100
+    }
 
     public init(battery: BatterySnapshot? = nil, systemWatts: Double? = nil, adapterWatts: Double? = nil,
                 chargeLimit: NativeChargeLimit? = nil, liveApps: [AppRow] = [], dayApps: [AppRow] = [],
@@ -74,10 +84,11 @@ public struct DashboardState: Sendable, Equatable {
         case .sailing:
             return "Plugged in · \(helper?.reason ?? "running on battery")"
         case .charging:
-            let eta = b.timeToFull.map { " · \(Format.minutes($0)) to \(limit ?? 100)%" } ?? ""
+            let m = timeToLimit ?? b.timeToFull
+            let eta = m.map { " · \(Format.minutes($0)) to \(limit ?? 100)%" } ?? ""
             return "Charging\(eta)"
         case .onBattery:
-            if let m = b.timeToEmpty { return "On battery · \(Format.minutes(m)) left" }
+            if let m = timeLeft?.minutes ?? b.timeToEmpty { return "On battery · \(Format.minutes(m)) left" }
             return "On battery · estimating…"
         case .holding:
             if let lim = limit, b.percent >= lim - 1 { return "Plugged in · held at \(lim)% limit" }

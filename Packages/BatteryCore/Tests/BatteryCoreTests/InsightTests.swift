@@ -117,3 +117,98 @@ struct HistoryStoreV2Tests {
         #expect(try store.sleepSessions(since: t0) == [s])
     }
 }
+
+@Suite("Predictions")
+struct PredictionTests {
+    var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+
+    func snap(_ pct: Int, plugged: Bool = false, charging: Bool = false, amps: Int = -500) -> BatterySnapshot {
+        BatterySnapshot(timestamp: Date(), percent: pct, isCharging: charging, isFullyCharged: false,
+                        externalConnected: plugged, designCapacity: 5000, fullChargeCapacity: 4400,
+                        nominalChargeCapacity: 4350, remainingCapacity: 4400 * pct / 100, cycleCount: 446,
+                        voltage: 12_500, amperage: amps)
+    }
+
+    /// Weeks of history: unplugged 09:00–13:00 every day at 6 W, plugged otherwise.
+    func history(days: Int, end: Date) -> [HourSummary] {
+        (0..<(days * 24)).map { h in
+            let t = end.addingTimeInterval(-Double(h + 1) * 3600)
+            let hour = utc.component(.hour, from: t)
+            let out = (9..<13).contains(hour)
+            return HourSummary(start: t, minutes: 60, batteryMinutes: out ? 60 : 0, dischargeWh: out ? 6 : 0)
+        }
+    }
+
+    @Test func slotIndexMondayMidnightIsZero() {
+        // 2026-11-16 is a Monday.
+        let mon = utc.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 0))!
+        #expect(UsageProfile.slotIndex(mon, calendar: utc) == 0)
+        #expect(UsageProfile.slotIndex(mon.addingTimeInterval(6 * 86_400 + 23 * 3600), calendar: utc) == 167)
+    }
+
+    @Test func timeToEmptyBlendsAndBrackets() {
+        let b = snap(50)   // 2200 mAh × 12.5 V = 27.5 Wh
+        let e = Predictor.timeToEmpty(battery: b, instantWatts: 11, recentWatts: 5.5, profile: nil)!
+        #expect(e.low < e.minutes && e.minutes < e.high)
+        #expect(e.low == 150)          // 27.5 Wh / 11 W
+        #expect(e.basis == "now + last 15 min")
+    }
+
+    @Test func timeToTargetSlowsAbove80() {
+        var b = snap(70, plugged: true, charging: true, amps: 2000)
+        let to80 = Predictor.timeToTarget(battery: b, target: 80)!
+        b.percent = 70
+        let to90 = Predictor.timeToTarget(battery: b, target: 90)!
+        #expect(to90 > to80 * 2)       // the last 10% costs more than the first
+    }
+
+    @Test func adviceLearnsThenAdvises() {
+        let now = utc.date(from: DateComponents(year: 2026, month: 11, day: 18, hour: 7))!
+        let young = UsageProfile.build(history(days: 1, end: now), calendar: utc)
+        #expect(ChargingAdvisor.advise(profile: young, battery: snap(80), limit: 80, now: now, calendar: utc).title
+                == "Learning your routine")
+
+        let p = UsageProfile.build(history(days: 14, end: now), calendar: utc)
+        let a = ChargingAdvisor.advise(profile: p, battery: snap(80, plugged: true), limit: 80, now: now, calendar: utc)
+        // 4 h × 6 W = 24 Wh of 55 Wh ≈ 44% + 10% spare = 54%.
+        #expect(a.neededPercent == 54)
+        #expect(a.title == "80% is plenty")
+        let tight = ChargingAdvisor.advise(profile: p, battery: snap(80, plugged: true), limit: 50, now: now, calendar: utc)
+        #expect(tight.suggestedLimit == 55)
+    }
+
+    @Test func healthForecast() {
+        let b = snap(80)   // health 4350/5000 = 87%, 446 cycles
+        let f = HealthForecaster.forecast(history: [], current: b)!
+        #expect(abs(f.health - 0.87) < 0.001)
+        #expect(f.cyclesTo80 == 240)
+        #expect(f.date80 == nil)
+
+        let now = Date()
+        let hist = (0..<30).map { d in
+            HealthPoint(day: now.addingTimeInterval(-Double(29 - d) * 86_400), health: 0.88 - Double(d) * 0.0003, cycles: 416 + d)
+        }
+        let g = HealthForecaster.forecast(history: hist, current: b, now: now)!
+        #expect(g.date80 != nil)
+        #expect((g.lossPerMonth ?? 0) > 0.005)
+    }
+
+    @Test func storeHourSummariesAndHealth() throws {
+        let store = try HistoryStore(url: nil)
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000 / 3600 * 3600)
+        for m in 0..<90 {
+            try store.insert(PowerSample(time: t0.addingTimeInterval(Double(m) * 60), percent: 80,
+                                         isCharging: false, externalConnected: m >= 60,
+                                         batteryWatts: m >= 60 ? 0 : -6))
+        }
+        try store.rollUp(before: t0.addingTimeInterval(3600))
+        let hrs = try store.hourSummaries(since: t0)
+        #expect(hrs.count == 2)
+        #expect(hrs[0].batteryMinutes == 60 && abs(hrs[0].dischargeWh - 6) < 0.01)
+        #expect(hrs[1].batteryMinutes == 0 && hrs[1].minutes == 30)
+
+        try store.recordHealth(HealthPoint(day: t0, health: 0.87, cycles: 446))
+        try store.recordHealth(HealthPoint(day: t0.addingTimeInterval(60), health: 0.86, cycles: 447))
+        #expect(try store.healthHistory().count == 1)
+    }
+}

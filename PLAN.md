@@ -152,10 +152,20 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [ ] Per-model display power curve (calibrate by sweeping brightness)
 
 ### M5 — Predictions
-- [ ] Time remaining (recent rate + learned rate for current app mix)
-- [ ] Weekly usage profile (hour-of-week)
-- [ ] Charging advice ("charge to 90% tonight")
-- [ ] Health forecast (date capacity hits 80%)
+- [x] Time remaining: blend of instant draw (0.2), last 15 min (0.5) and this
+      hour-of-week's usual draw (0.3), with a range; "if unplugged now" when
+      plugged; time to limit with slower charging above 80%
+- [x] Weekly usage profile: 168 hour-of-week slots (unplugged fraction,
+      on-battery W) from the last 28 days of hourly + minute rows
+- [x] Charging advice: next usual unplugged stretch in 24 h → % needed
+      (+10% spare) vs current limit → "80% is plenty" / "charge to 90%
+      before 9 AM"; learns for 3 days first
+- [x] Health forecast: daily health log (schema v3); cycles to 80% from wear
+      per cycle; date when ≥14 days of history (regression on health)
+- [x] Popover split into Insights / Apps / History tabs (max ≈660 pt tall)
+- [ ] "Raise limit for tomorrow" one-click action from advice (helper)
+- [ ] Per-app-mix learned rate (needs weeks of data)
+- [ ] Weekly profile view (heatmap) in a History window
 
 ### M6 — Product
 - [ ] Onboarding (helper approval walkthrough)

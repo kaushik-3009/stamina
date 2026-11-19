@@ -11,13 +11,20 @@ public struct PopoverActions {
     }
 }
 
+public enum PopoverTab: String, CaseIterable, Sendable {
+    case insights = "Insights", apps = "Apps", history = "History"
+}
+
 public struct PopoverView: View {
     let state: DashboardState
     let actions: PopoverActions
     let initialAppRange: AppRange
+    @State private var tab: PopoverTab
 
-    public init(state: DashboardState, actions: PopoverActions = PopoverActions(), initialAppRange: AppRange = .now) {
+    public init(state: DashboardState, actions: PopoverActions = PopoverActions(),
+                initialAppRange: AppRange = .now, tab: PopoverTab = .insights) {
         self.state = state; self.actions = actions; self.initialAppRange = initialAppRange
+        _tab = State(initialValue: tab)
     }
 
     public var body: some View {
@@ -25,20 +32,52 @@ public struct PopoverView: View {
             Header(state: state)
             PowerTiles(state: state)
             if let b = state.breakdown { BreakdownBar(breakdown: b) }
-            if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
-            HistoryChart(points: state.history,
-                         limit: state.helper.flatMap { $0.config.limit < 100 ? $0.config.limit : nil } ?? state.chargeLimit?.limit)
-            if !state.liveApps.isEmpty || !state.dayApps.isEmpty {
-                AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
-            }
-            if !AwakeList.group(state.keepingAwake).isEmpty {
-                AwakeList(assertions: state.keepingAwake)
+            TabBar(tab: $tab)
+            Group {
+                switch tab {
+                case .insights:
+                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
+                    PredictionList(state: state)
+                    if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
+                        Text("Nothing unusual right now.").font(.callout).foregroundStyle(.secondary)
+                    }
+                case .apps:
+                    AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
+                    if !AwakeList.group(state.keepingAwake).isEmpty {
+                        AwakeList(assertions: state.keepingAwake)
+                    }
+                case .history:
+                    HistoryChart(points: state.history, limit: state.effectiveLimit < 100 ? state.effectiveLimit : nil)
+                }
             }
             Divider()
             Footer(state: state, actions: actions)
         }
         .padding(16)
         .frame(width: 340)
+    }
+}
+
+struct TabBar: View {
+    @Binding var tab: PopoverTab
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(PopoverTab.allCases, id: \.self) { t in
+                Button { tab = t } label: {
+                    Text(t.rawValue)
+                        .font(.callout.weight(tab == t ? .semibold : .regular))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6)
+                            .fill(tab == t ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
     }
 }
 
@@ -208,6 +247,60 @@ struct BreakdownBar: View {
             .foregroundStyle(.secondary)
         }
         .help("Display is estimated from brightness; Apps is measured per-process energy; System is everything else (memory, storage, radios, idle chip).")
+    }
+}
+
+// MARK: - Predictions
+
+struct PredictionList: View {
+    let state: DashboardState
+
+    var body: some View {
+        let rows = self.rows
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle("Predictions")
+                ForEach(rows, id: \.title) { r in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: r.icon).foregroundStyle(.secondary).frame(width: 18)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(r.title).font(.callout)
+                            if !r.detail.isEmpty {
+                                Text(r.detail).font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    struct Row { let icon: String; let title: String; let detail: String }
+
+    var rows: [Row] {
+        var out: [Row] = []
+        if let t = state.timeLeft {
+            let plugged = state.battery?.externalConnected == true
+            let range = "\(Format.hours(t.low))–\(Format.hours(t.high))"
+            out.append(Row(icon: "hourglass",
+                           title: plugged ? "Unplugged now: about \(Format.minutes(t.minutes))"
+                                          : "\(Format.minutes(t.minutes)) left",
+                           detail: "Likely \(range) · based on \(t.basis)"))
+        }
+        if let a = state.advice {
+            out.append(Row(icon: "calendar.badge.clock", title: a.title, detail: a.detail))
+        }
+        if let h = state.healthForecast {
+            var detail = "\(h.basis)"
+            if let d = h.date80 {
+                detail = "Reaches 80% around \(d.formatted(.dateTime.month(.abbreviated).year())) · \(h.basis)"
+            } else if let c = h.cyclesTo80, c > 0 {
+                detail = "About \(c) more cycles to 80% · \(h.basis)"
+            }
+            out.append(Row(icon: "heart.text.square", title: "Health \(Int((h.health * 100).rounded()))%", detail: detail))
+        }
+        return out
     }
 }
 

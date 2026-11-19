@@ -35,6 +35,8 @@ public final class LiveModel {
     private var lastRollUp = Date.distantPast
     /// Inputs for the live power breakdown, refreshed with the slow data.
     private var breakdownInput = InsightInput()
+    private var profile: UsageProfile?
+    private var profileBuilt = Date.distantPast
     private var recentAppWatts = 0.0
     private var sleepStart: (time: Date, percent: Int, plugged: Bool)?
     private var observers: [NSObjectProtocol] = []
@@ -148,7 +150,31 @@ public final class LiveModel {
         }
         s.system = SystemStateReader.read()
         computeInsights(&s, store: store)
+        computePredictions(&s, store: store)
         state = s
+    }
+
+    // MARK: Predictions
+
+    private func computePredictions(_ s: inout DashboardState, store: HistoryStore) {
+        let now = Date()
+        if now.timeIntervalSince(profileBuilt) > 1800 {
+            profileBuilt = now
+            profile = (try? store.hourSummaries(since: now.addingTimeInterval(-28 * 86_400))).map { UsageProfile.build($0) }
+        }
+        guard let b = s.battery else { return }
+        let recent = b.externalConnected ? nil
+            : (try? store.dischargeWatts(from: now.addingTimeInterval(-900), to: now, minMinutes: 5))?.watts
+        s.timeLeft = Predictor.timeToEmpty(battery: b, instantWatts: s.systemWatts, recentWatts: recent,
+                                           profile: profile, now: now)
+        s.timeToLimit = Predictor.timeToTarget(battery: b, target: s.effectiveLimit)
+        if let p = profile {
+            s.advice = ChargingAdvisor.advise(profile: p, battery: b, limit: s.effectiveLimit, now: now)
+        }
+        if let h = b.health {
+            try? store.recordHealth(HealthPoint(day: now, health: h, cycles: b.cycleCount))
+        }
+        s.healthForecast = HealthForecaster.forecast(history: (try? store.healthHistory()) ?? [], current: b, now: now)
     }
 
     // MARK: Insights

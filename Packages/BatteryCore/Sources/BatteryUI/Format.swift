@@ -7,6 +7,11 @@ public enum Format {
         return r == 0 ? "\(h) h" : "\(h) h \(r) min"
     }
 
+    /// Compact hours for ranges: "45 min", "3.5 h".
+    public static func hours(_ m: Int) -> String {
+        m < 60 ? "\(m) min" : String(format: m < 600 ? "%.1f h" : "%.0f h", Double(m) / 60)
+    }
+
     public static func watts(_ w: Double?, digits: Int = 1) -> String {
         guard let w, w.isFinite else { return "—" }
         let a = abs(w)

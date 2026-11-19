@@ -3,6 +3,10 @@ import ChargeControl
 import Foundation
 
 /// Sample states for snapshot previews and tests.
+extension DashboardState {
+    func with(_ f: (inout DashboardState) -> Void) -> DashboardState { var c = self; f(&c); return c }
+}
+
 public enum Fixtures {
     static let now = Date(timeIntervalSince1970: 1_795_000_000)
 
@@ -50,7 +54,14 @@ public enum Fixtures {
                         detail: "Dropping to 50% saves about 2.5 W ≈ 45 min more battery."),
                 Insight(id: "sleep", severity: .info, icon: "moon", title: "Slept well: 2% in 8 h", detail: "Sleep drain was 0.3%/h."),
             ],
-            breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3))),
+            breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3)).with {
+                $0.timeLeft = TimeEstimate(minutes: 287, low: 230, high: 340, basis: "last 15 min + your usual")
+                $0.advice = ChargingAdvice(title: "80% is plenty",
+                                           detail: "Your usual 4 h unplugged from 9 AM takes about 44% (+10% spare).",
+                                           suggestedLimit: nil, neededPercent: 54)
+                $0.healthForecast = HealthForecast(health: 0.94, cyclesTo80: 650, date80: Date(timeIntervalSince1970: 1_870_000_000),
+                                                   lossPerMonth: 0.004, basis: "42 days of history")
+            }),
         ("charging", DashboardState(
             battery: battery(percent: 47, charging: true, plugged: true, amps: 2100, ttf: 38),
             systemWatts: 9.6, adapterWatts: 36.2, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
