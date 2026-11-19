@@ -18,12 +18,56 @@
 </p>
 
 <p align="center">
-  <img src="website/img/popover-dark.png" width="340" alt="Stamina menu bar window">
-  &nbsp;&nbsp;
-  <img src="website/img/report-dark.png" width="440" alt="Battery Report window">
+  <a href="https://stamina-mac.vercel.app"><b>Website</b></a> &nbsp;·&nbsp;
+  <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
+  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#building">Building</a> &nbsp;·&nbsp;
+  <a href="docs/LAUNCH.md">Launch checklist</a>
+</p>
+
+<p align="center">
+  <a href="https://stamina-mac.vercel.app"><img src="docs/screenshots/website-hero.jpg" width="900" alt="Stamina website hero"></a>
 </p>
 
 ---
+
+## Screenshots
+
+### The app
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/screenshots/app-insights.png" alt="Insights tab with one-tap fixes"></td>
+    <td width="33%" align="center"><img src="docs/screenshots/app-apps.png" alt="Apps tab with per-app energy"></td>
+    <td width="33%" align="center"><img src="docs/screenshots/app-limit.png" alt="Held at the 80% charge limit"><br><br><img src="docs/screenshots/app-charging.png" alt="Charging toward the limit"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Insights</b><br>What is draining the battery, with a fix</sub></td>
+    <td align="center"><sub><b>Apps</b><br>Energy per app in %/h and watts</sub></td>
+    <td align="center"><sub><b>Charge limit</b><br>Held at 80%, and charging toward it</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Battery Report</b> (Pro): two weeks of usage in one window</summary>
+<br>
+<p align="center"><img src="docs/screenshots/app-report.png" width="640" alt="Battery Report window"></p>
+</details>
+
+### The website
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/website-limit.jpg" alt="Charge limit section"></td>
+    <td width="50%"><img src="docs/screenshots/website-features.jpg" alt="Features section"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/website-report.jpg" alt="Battery Report section"></td>
+    <td><img src="docs/screenshots/website-pricing.jpg" alt="Pricing section"></td>
+  </tr>
+</table>
+
+<sub>App screenshots are rendered from SwiftUI with <code>make previews</code>. Website shots are captured from <code>website/</code>.</sub>
 
 ## Features
 
@@ -74,7 +118,8 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 | `Packages/BatteryCore/Sources/btdiag` | Diagnostics CLI for SMC, IOReport and the helper |
 | `Packages/BatteryCore/Sources/uipreview` | Renders UI states to PNG without Xcode |
 | `Tools/` | Icon generator, helper install, embed/sign, release, Sparkle scripts |
-| `website/` | Marketing site (static, deployed on Vercel) |
+| `website/` | Marketing site (static, deployed on Vercel via the root `vercel.json`) |
+| `docs/screenshots/` | Images used in this README |
 | `docs/LAUNCH.md` | Step-by-step release checklist |
 | `PLAN.md` | Roadmap, findings and progress |
 
@@ -99,7 +144,7 @@ make diag && Packages/BatteryCore/.build/release/btdiag helper status
 
 ## Website
 
-`website/` is plain HTML and CSS with no build step. Preview it locally with:
+`website/` is plain HTML and CSS with no build step. It is live at **https://stamina-mac.vercel.app** and redeploys on every push to `main` (the root `vercel.json` serves `website/`). Preview it locally with:
 
 ```bash
 python3 -m http.server 8765 -d website
