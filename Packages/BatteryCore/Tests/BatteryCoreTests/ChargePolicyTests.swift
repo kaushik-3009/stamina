@@ -106,7 +106,7 @@ struct ChargePolicyM6Tests {
         #expect(!toCharge.cutAdapter && toCharge.calibrationChange == .some(.init(phase: .charging)))
 
         c.calibration = .init(phase: .charging)
-        #expect(run(c, pct: 60, native: 80).reason.contains("turn off macOS Charge Limit"))
+        #expect(run(c, pct: 60, native: 80).reason.contains("Turn off macOS Charge Limit"))
         let now = Date()
         let toRest = run(c, pct: 100, now: now)
         #expect(toRest.calibrationChange == .some(.init(phase: .resting, restUntil: now.addingTimeInterval(3600))))

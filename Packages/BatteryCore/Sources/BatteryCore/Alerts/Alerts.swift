@@ -100,7 +100,7 @@ public enum AlertEngine {
             state.lastHot = i.now
             let paused = i.heatLimit != nil && i.pluggedIn ? " Charging is paused until it cools down." : ""
             out.append(Alert(kind: .hotBattery, id: "hot", title: "Battery is hot (\(Int(t.rounded())) °C)",
-                             body: "Heat wears batteries fastest — give it some air.\(paused)"))
+                             body: "Heat wears batteries fastest. Give it some air.\(paused)"))
         }
         return out
     }

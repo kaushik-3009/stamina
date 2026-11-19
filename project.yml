@@ -9,6 +9,9 @@ options:
 packages:
   BatteryCore:
     path: Packages/BatteryCore
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
 
 settings:
   base:
@@ -36,6 +39,7 @@ targets:
         product: ChargeControl
       - package: BatteryCore
         product: Licensing
+      - package: Sparkle
       - target: StaminaWidget
         embed: true
     info:
@@ -47,6 +51,10 @@ targets:
         LSUIElement: true                 # menu bar only, no Dock icon
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: ""
+        # Sparkle: feed + EdDSA public key (Tools/sparkle.sh keys prints it).
+        SUFeedURL: https://getstamina.app/appcast.xml
+        SUPublicEDKey: ""
+        SUEnableInstallerLauncherService: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.getstamina.mac

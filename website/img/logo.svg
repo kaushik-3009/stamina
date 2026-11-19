@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 824">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a2440"/><stop offset="1" stop-color="#080d1a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.42" cy="0.52" r="0.55">
+      <stop offset="0" stop-color="#21cc6b" stop-opacity="0.45"/><stop offset="1" stop-color="#21cc6b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="charge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0dada8"/><stop offset="0.5" stop-color="#21cc6b"/><stop offset="1" stop-color="#bfff5c"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="1" stop-color="#fff" stop-opacity="0.65"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="18"/></filter>
+    <clipPath id="inner"><rect x="156" y="314" width="512" height="196" rx="70"/></clipPath>
+  </defs>
+  <rect width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect width="824" height="824" rx="185" fill="url(#glow)"/>
+  <g transform="translate(-18 0)">
+    <g clip-path="url(#inner)">
+      <path d="M156 314 H535 C571 343 571 383 535 412 C499 441 499 481 535 510 H156 Z" fill="#21cc6b" filter="url(#soft)" opacity="0.9"/>
+      <path d="M156 314 H535 C571 343 571 383 535 412 C499 441 499 481 535 510 H156 Z" fill="url(#charge)"/>
+    </g>
+    <rect x="124" y="282" width="576" height="260" rx="100" fill="none" stroke="url(#rim)" stroke-width="24"/>
+    <path d="M720 357 H728 A26 26 0 0 1 754 383 V441 A26 26 0 0 1 728 467 H720 Z" fill="#fff" fill-opacity="0.8"/>
+    <rect x="560" y="294" width="12" height="236" rx="6" fill="#fff"/>
+  </g>
+</svg>

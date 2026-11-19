@@ -44,6 +44,7 @@ public final class LiveModel {
     private var profileBuilt = Date.distantPast
     private var recentAppWatts = 0.0
     private var smoothedWatts: [String: Double] = [:]
+    private var reportBuilt = Date.distantPast
     private var planChecked = (at: Date.distantPast, pro: false)
 
     /// Licence check, cached for a minute (it reads a file).
@@ -218,6 +219,12 @@ public final class LiveModel {
         return (try? png.write(to: url)) != nil ? file : nil
     }
 
+    /// Rebuild the two-week report now (the Report window calls this when it opens).
+    public func refreshReport() {
+        reportBuilt = .distantPast
+        refreshSlowData()
+    }
+
     private func refreshSlowData() {
         guard let store = recorder?.store else { return }
         lastSlowRefresh = Date()
@@ -300,6 +307,24 @@ public final class LiveModel {
         }
         i.todayDrain = try? store.dischargeWatts(from: today, to: now)
         i.lastSleep = (try? store.sleepSessions(since: now.addingTimeInterval(-86_400)))?.last
+        i.limit = s.effectiveLimit
+
+        // Two-week patterns: recomputed every 10 minutes (hundreds of rows, cheap but not free).
+        if now.timeIntervalSince(reportBuilt) > 600 || s.report == nil {
+            reportBuilt = now
+            let since = now.addingTimeInterval(-14 * 86_400)
+            s.report = ReportBuilder.build(hours: (try? store.hourDetails(since: since)) ?? [],
+                                           apps: (try? store.topApps(from: since, to: now, limit: 12)) ?? [],
+                                           health: (try? store.healthHistory()) ?? [],
+                                           fullWh: s.battery.flatMap(Predictor.fullWh), now: now)
+        }
+        i.report = s.report
+
+        // Real apps (with a bundle) drawing power but showing no windows.
+        let windowed = WindowList.appsWithWindows()
+        i.backgroundApps = i.recentApps.filter { app in
+            app.name != "Stamina" && !windowed.contains(app.name) && Self.bundleGuess(app.name) != nil
+        }
 
         s.insights = InsightEngine.insights(i)
         breakdownInput = i

@@ -83,6 +83,17 @@ struct ChargingSettingsView: View {
         }
 
         Section {
+            Picker("Low Power Mode", selection: Binding(get: { c.lowPowerAt ?? 0 },
+                                                        set: { v in set { $0.lowPowerAt = v == 0 ? nil : v } })) {
+                Text("Leave to macOS").tag(0)
+                Text("Whenever on battery").tag(100)
+                ForEach([50, 30, 20], id: \.self) { Text("On battery below \($0)%").tag($0) }
+            }
+            Text("Stamina turns it on when the rule applies and off when you plug in. Switching it yourself in the meantime is respected.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+
+        Section {
             proRow("Top-up schedule") {
                 Toggle("Charge to 100% before a set time", isOn: Binding(
                     get: { c.topUp != nil },

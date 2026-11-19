@@ -63,6 +63,19 @@ func main() {
                        to: out.appendingPathComponent("popover-\(name)-history.png"))
             }
         }
+        if name == "on-battery" {
+            var st = state
+            st.report = Fixtures.report
+            var i = InsightInput(); i.report = st.report; i.limit = 100
+            i.backgroundApps = [.init(name: "Slack", watts: 0.8)]; i.adapterCutByHelper = true
+            st.insights = InsightEngine.insights(i).filter { $0.id.hasPrefix("habit") || $0.id == "background" }
+            for dark in [false, true] {
+                render(ReportContent(state: st, isPro: true).frame(width: 720), dark: dark,
+                       to: out.appendingPathComponent("report\(dark ? "-dark" : "").png"))
+            }
+            render(ReportContent(state: st, isPro: false).frame(width: 720), dark: false,
+                   to: out.appendingPathComponent("report-free.png"))
+        }
         for style in MenuBarStyle.allCases where name == "on-battery" || name == "charging" {
             render(MenuBarLabel(state: state, style: style).padding(4), dark: true,
                    to: out.appendingPathComponent("menubar-\(name)-\(style.rawValue).png"))

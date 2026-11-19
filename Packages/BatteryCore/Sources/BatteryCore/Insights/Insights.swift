@@ -62,6 +62,12 @@ public struct InsightInput: Sendable {
     public var todayDrain: DischargeStats?
     public var baselineDrain: DischargeStats?
     public var lastSleep: SleepSession?
+    /// Two-week patterns (charging habits, heavy hours, screen share).
+    public var report: BatteryReport?
+    /// The charge limit in force (100 = none).
+    public var limit = 100
+    /// Real apps drawing power with no windows open (background).
+    public var backgroundApps: [App] = []
     public var now = Date()
 
     public init() {}
@@ -103,6 +109,7 @@ public enum InsightEngine {
         let rules: [(InsightInput) -> Insight?] = [
             runawayApp, drainVsUsual, weakCharger, hotBattery, overnightDrain,
             brightnessTip, displayAwake, lowPowerTip, appSpike, busyGPU,
+            backgroundApps, highChargeHabit, deepDischargeHabit, screenShare, heavyHours,
         ]
         return rules.compactMap { $0(i) }.sorted { $0.severity > $1.severity }
     }
@@ -113,7 +120,7 @@ public enum InsightEngine {
 
     static func runawayApp(_ i: InsightInput) -> Insight? {
         guard let top = i.recentApps.max(by: { $0.watts < $1.watts }), top.watts >= 2.5 else { return nil }
-        let share = i.systemWatts.map { " — \(Int((top.watts / max($0, top.watts)) * 100))% of your Mac's power" } ?? ""
+        let share = i.systemWatts.map { ", \(Int((top.watts / max($0, top.watts)) * 100))% of your Mac's power" } ?? ""
         var detail = "Averaging \(fmtW(top.watts)) over the last 10 minutes\(share)."
         if onBattery(i), let total = i.systemWatts,
            let m = minutesGained(saving: top.watts, total: total, battery: i.battery), m >= 10 {
@@ -204,7 +211,7 @@ public enum InsightEngine {
         if rate > 1 {
             return Insight(id: "sleep-drain", severity: .warning, icon: "moon.zzz",
                            title: "Lost \(lost)% while asleep",
-                           detail: "\(String(format: "%.1f", rate))%/h over \(String(format: "%.1f", s.hours)) h — healthy sleep drain is under 1%/h. Bluetooth devices, network wakes or apps holding assertions are usual causes.\(wake)")
+                           detail: "\(String(format: "%.1f", rate))%/h over \(String(format: "%.1f", s.hours)) h. Healthy sleep drain is under 1%/h. Bluetooth devices, network wakes or apps holding assertions are usual causes.\(wake)")
         }
         return Insight(id: "sleep-ok", severity: .info, icon: "moon",
                        title: "Slept well: \(lost)% in \(String(format: "%.0f", s.hours)) h",
@@ -243,6 +250,54 @@ public enum InsightEngine {
     }
 
     // MARK: Formatting
+
+    // MARK: Patterns (two-week history)
+
+    static func backgroundApps(_ i: InsightInput) -> Insight? {
+        guard onBattery(i) else { return nil }
+        let apps = i.backgroundApps.filter { $0.watts >= 0.4 }.sorted { $0.watts > $1.watts }.prefix(3)
+        guard let first = apps.first else { return nil }
+        let total = apps.reduce(0) { $0 + $1.watts }
+        let names = apps.count == 1 ? first.name : apps.dropLast().map(\.name).joined(separator: ", ") + " and " + apps.last!.name
+        var detail = "\(fmtW(total)) with no windows open."
+        if let total = i.systemWatts, let m = minutesGained(saving: apps.reduce(0) { $0 + $1.watts }, total: total, battery: i.battery), m >= 10 {
+            detail += " Quitting \(apps.count == 1 ? "it" : "them") would add about \(fmtMin(m))."
+        }
+        return Insight(id: "background", severity: .tip, icon: "macwindow.on.rectangle",
+                       title: "\(names) \(apps.count == 1 ? "is" : "are") running in the background", detail: detail,
+                       action: apps.count == 1 ? .quitApp(first.name) : nil)
+    }
+
+    static func highChargeHabit(_ i: InsightInput) -> Insight? {
+        guard let r = i.report, r.days >= 3, i.limit >= 95, r.highChargeHoursPerWeek >= 20 else { return nil }
+        return Insight(id: "habit-full", severity: .tip, icon: "battery.100percent",
+                       title: "Your Mac sits at full charge \(Int(r.highChargeHoursPerWeek.rounded())) h a week",
+                       detail: "Batteries wear fastest when kept full and plugged in. An 80% limit avoids most of that, and you can still top up before trips.")
+    }
+
+    static func deepDischargeHabit(_ i: InsightInput) -> Insight? {
+        guard let r = i.report, r.days >= 5, r.deepDischargeDays >= 3 else { return nil }
+        return Insight(id: "habit-deep", severity: .tip, icon: "battery.0percent",
+                       title: "Went below 20% on \(r.deepDischargeDays) of the last \(min(14, Int(r.days.rounded()))) days",
+                       detail: "Deep discharges add wear. Plugging in around 30% is gentler. A low-battery alert in Settings can remind you.")
+    }
+
+    static func screenShare(_ i: InsightInput) -> Insight? {
+        guard let r = i.report, let share = r.displayShare, let b = r.avgBrightnessOnBattery,
+              share >= 0.35, b >= 0.65 else { return nil }
+        return Insight(id: "habit-screen", severity: .tip, icon: "sun.max",
+                       title: "The screen uses about \(Int((share * 100).rounded()))% of your battery",
+                       detail: "You average \(Int((b * 100).rounded()))% brightness on battery. Each 10% lower saves roughly 0.4 W.")
+    }
+
+    static func heavyHours(_ i: InsightInput) -> Insight? {
+        guard let r = i.report, r.days >= 5, let avg = r.avgDrainWatts, let h = r.heaviestSlot,
+              h.watts >= avg * 1.5, h.watts >= 6 else { return nil }
+        let top = r.topApps.first.map { ". \($0.name) is your biggest app overall" } ?? ""
+        return Insight(id: "habit-heavy", severity: .info, icon: "calendar",
+                       title: "\(h.label) drains fastest",
+                       detail: "About \(fmtW(h.watts)) vs \(fmtW(avg)) on average\(top). Plug in or plan around it.")
+    }
 
     static func fmtW(_ w: Double) -> String { String(format: w < 10 ? "%.1f W" : "%.0f W", w) }
     static func fmtMin(_ m: Int) -> String { m < 60 ? "\(m) min" : String(format: "%.1f h", Double(m) / 60) }

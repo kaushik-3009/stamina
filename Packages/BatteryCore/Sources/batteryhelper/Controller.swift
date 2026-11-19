@@ -73,7 +73,7 @@ final class Controller {
     func evaluate() {
         guard let snap = try? battery.snapshot() else {
             setAdapter(cut: false)
-            reason = "Battery unreadable — charging normally"
+            reason = "Battery unreadable, charging normally"
             schedule(after: 60)
             return
         }
@@ -90,7 +90,7 @@ final class Controller {
 
         if let until = pausedUntil, Date() < until {
             setAdapter(cut: false)
-            reason = "Paused — charger kept switching; limit resumes at \(until.formatted(date: .omitted, time: .shortened))"
+            reason = "Paused because the charger kept switching. Limit resumes at \(until.formatted(date: .omitted, time: .shortened))"
             schedule(after: until.timeIntervalSinceNow + 1)
             return
         }
@@ -113,6 +113,7 @@ final class Controller {
         setAdapter(cut: d.cutAdapter)
         reason = d.reason
         applyLED()
+        applyLowPower(config.lowPowerWanted(percent: snap.percent, pluggedIn: pluggedIn))
         schedule(after: ChargePolicy.nextCheck(percent: snap.percent, config: config))
     }
 
@@ -141,7 +142,7 @@ final class Controller {
                     try? smc.write("CHIE", bytes: [Self.chieOn])
                     adapterCut = false
                     pausedUntil = Date().addingTimeInterval(Self.flapPause)
-                    lastError = "Charger switched \(switchTimes.count)× in 2 min — limit paused for 10 min"
+                    lastError = "Charger switched \(switchTimes.count)× in 2 min. Limit paused for 10 min"
                     log(lastError!)
                     switchTimes = []
                     return
@@ -168,6 +169,23 @@ final class Controller {
             lastError = "ACLC write failed: \(error)"
         }
     }
+    /// Only acts when the wanted state changes, so a manual toggle by the user sticks.
+    private func applyLowPower(_ wanted: Bool?) {
+        guard let wanted else { lastLowPower = nil; return }
+        guard wanted != lastLowPower else { return }
+        lastLowPower = wanted
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        p.arguments = ["-a", "lowpowermode", wanted ? "1" : "0"]
+        do {
+            try p.run(); p.waitUntilExit()
+            log("low power mode \(wanted ? "on" : "off")")
+        } catch {
+            lastError = "pmset failed: \(error)"
+        }
+    }
+    private var lastLowPower: Bool?
+
     private var lastLED: UInt8?
     private var adapterChangedSinceLED = false
 

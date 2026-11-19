@@ -9,9 +9,12 @@ public struct PopoverActions {
     public var quitApp: (String) -> Void = { _ in }
     /// Raise the limit to this percent for the next 24 h (nil cancels).
     public var boost: (Int?) -> Void = { _ in }
+    public var openReport: () -> Void = {}
     public init(openSettings: @escaping () -> Void = {}, quit: @escaping () -> Void = {},
-                quitApp: @escaping (String) -> Void = { _ in }, boost: @escaping (Int?) -> Void = { _ in }) {
+                quitApp: @escaping (String) -> Void = { _ in }, boost: @escaping (Int?) -> Void = { _ in },
+                openReport: @escaping () -> Void = {}) {
         self.openSettings = openSettings; self.quit = quit; self.quitApp = quitApp; self.boost = boost
+        self.openReport = openReport
     }
 }
 
@@ -66,7 +69,18 @@ extension PopoverView {
                     if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3)), quitApp: actions.quitApp) }
                     PredictionList(state: state, boost: actions.boost)
                     if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
-                        Text("Nothing unusual right now.").font(.callout).foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(.green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("All good").font(.callout.weight(.medium))
+                                Text("Nothing is using unusual power. Predictions appear after a few hours of use.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.green.opacity(0.08)))
                     }
                 } else {
                     ProUpsell(count: state.insights.count, openSettings: actions.openSettings)
@@ -79,6 +93,12 @@ extension PopoverView {
                 }
             case .history:
                 HistoryChart(points: state.history, limit: state.effectiveLimit < 100 ? state.effectiveLimit : nil)
+                Button(action: actions.openReport) {
+                    Label("Open Battery Report: weekly patterns and charging habits", systemImage: "chart.bar.doc.horizontal")
+                        .font(.callout)
+                }
+                .buttonStyle(.link)
+                .padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,7 +162,7 @@ struct Header: View {
         case .onBattery: "Battery"
         case .holding: "Paused"
         case .full: "Full"
-        case .sailing: "Sailing"
+        case .sailing: "Resting"
         }
     }
     var modeIcon: String {
@@ -157,7 +177,7 @@ struct Header: View {
     var modeColor: Color {
         switch state.mode {
         case .charging: .green
-        case .onBattery: (state.battery?.percent ?? 100) <= 20 ? .orange : .primary
+        case .onBattery: (state.battery?.percent ?? 100) <= 10 ? .red : (state.battery?.percent ?? 100) <= 20 ? .orange : .primary
         case .holding: .blue
         case .full: .green
         case .sailing: .blue
@@ -174,8 +194,8 @@ struct ChargeBar: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(.quaternary)
-                Capsule().fill(color.opacity(0.85))
-                    .frame(width: max(6, g.size.width * CGFloat(percent) / 100))
+                Capsule().fill(LinearGradient(colors: [fill.opacity(0.75), fill], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(8, g.size.width * CGFloat(percent) / 100))
                 if let limit, limit < 100 {
                     Rectangle().fill(.secondary)
                         .frame(width: 2, height: g.size.height + 6)
@@ -185,6 +205,9 @@ struct ChargeBar: View {
         }
         .frame(height: 8)
     }
+
+    /// The text keeps the mode colour; the bar always has a colour of its own.
+    var fill: Color { color == .primary ? .orange : color }
 }
 
 // MARK: - Power tiles
@@ -385,7 +408,6 @@ struct InsightList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle("Insights")
             ForEach(insights) { i in
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: i.icon)
@@ -493,7 +515,7 @@ struct AppSection: View {
             }
             let apps = range == .now ? live : day
             if apps.isEmpty {
-                Text(range == .now ? "Open apps appear here after a moment." : "Collecting — check back in a few minutes.")
+                Text(range == .now ? "Open apps appear here after a moment." : "Collecting data. Check back in a few minutes.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 AppList(apps: apps, fullWh: fullWh)
@@ -552,18 +574,30 @@ struct AppIcon: View {
     @MainActor private static var cache: [String: NSImage] = [:]
 
     var body: some View {
-        Image(nsImage: icon)
-            .resizable()
-            .frame(width: 20, height: 20)
+        if let icon {
+            Image(nsImage: icon).resizable().interpolation(.high).frame(width: 20, height: 20)
+        } else {
+            Image(systemName: "gearshape.fill").font(.system(size: 13)).foregroundStyle(.tertiary)
+                .frame(width: 20, height: 20)
+        }
     }
 
-    @MainActor var icon: NSImage {
-        guard let path, FileManager.default.fileExists(atPath: path) else {
-            return NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil) ?? NSImage()
-        }
+    /// The app's icon rasterised once at 40 px (a plain bitmap is cheaper to keep
+    /// and draws correctly everywhere, including offscreen renders).
+    @MainActor var icon: NSImage? {
+        guard let path, FileManager.default.fileExists(atPath: path) else { return nil }
         if let i = Self.cache[path] { return i }
-        let i = NSWorkspace.shared.icon(forFile: path)
-        i.size = NSSize(width: 20, height: 20)
+        let src = NSWorkspace.shared.icon(forFile: path)
+        let px = 40
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        src.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
+        NSGraphicsContext.restoreGraphicsState()
+        let i = NSImage(size: NSSize(width: 20, height: 20))
+        i.addRepresentation(rep)
         Self.cache[path] = i
         return i
     }
@@ -614,35 +648,67 @@ struct Footer: View {
     let actions: PopoverActions
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if let b = state.battery {
-                Stat(icon: "heart", text: Format.percent(b.health))
-                Stat(icon: "arrow.triangle.2.circlepath", text: "\(b.cycleCount) cycles")
-                Stat(icon: "thermometer.medium", text: Format.celsius(b.temperature))
+                Stat(icon: "heart.fill", text: Format.percent(b.health), tint: .pink, help: "Battery health")
+                Stat(icon: "arrow.triangle.2.circlepath", text: "\(b.cycleCount)", tint: .blue, help: "Charge cycles")
+                if let t = b.temperature {
+                    Stat(icon: "thermometer.medium", text: "\(Int(t.rounded()))°", tint: t >= 40 ? .red : .orange,
+                         help: "Battery temperature")
+                }
             }
-            Spacer()
+            Spacer(minLength: 4)
             if let p = state.planLabel {
-                Text(p).foregroundStyle(.secondary).lineLimit(1)
+                Button(action: actions.openSettings) {
+                    Text(p).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("Your plan")
             }
-            Button(action: actions.openSettings) { Image(systemName: "gearshape").contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .help("Settings")
-            Button(action: actions.quit) { Image(systemName: "power").contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .help("Quit")
+            HStack(spacing: 2) {
+                FooterButton(icon: "chart.bar.doc.horizontal", help: "Battery Report", action: actions.openReport)
+                FooterButton(icon: "gearshape", help: "Settings", action: actions.openSettings)
+                FooterButton(icon: "power", help: "Quit", action: actions.quit)
+            }
         }
-        .font(.caption)
+    }
+}
+
+struct FooterButton: View {
+    let icon: String
+    let help: String
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(hover ? .primary : .secondary)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6).fill(hover ? Color.primary.opacity(0.08) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(help)
     }
 }
 
 struct Stat: View {
     let icon: String
     let text: String
+    var tint: Color = .secondary
+    var help: String = ""
     var body: some View {
-        Label(text, systemImage: icon)
-            .labelStyle(.titleAndIcon)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+            Text(text).font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(.primary.opacity(0.85))
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .help(help)
     }
 }
 

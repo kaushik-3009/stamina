@@ -115,3 +115,20 @@ public enum SystemStateReader {
         return fn(display, &value) == 0 ? Double(value) : nil
     }
 }
+
+/// Which apps have real windows (any Space, minimized included). Owner names
+/// and bounds don't need Screen Recording permission.
+public enum WindowList {
+    public static func appsWithWindows() -> Set<String> {
+        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        var out = Set<String>()
+        for w in list {
+            guard (w[kCGWindowLayer as String] as? Int) == 0, let owner = w[kCGWindowOwnerName as String] as? String,
+                  let b = w[kCGWindowBounds as String] as? [String: Any],
+                  let h = b["Height"] as? Double, let wd = b["Width"] as? Double, h > 80, wd > 80 else { continue }
+            out.insert(owner)
+        }
+        return out
+    }
+}

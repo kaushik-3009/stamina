@@ -45,6 +45,8 @@ public struct DashboardState: Sendable, Equatable {
     public var timeToLimit: Int?
     public var advice: ChargingAdvice?
     public var healthForecast: HealthForecast?
+    /// Two-week patterns for the Battery Report window.
+    public var report: BatteryReport?
     /// Pro or trial unlocks insights and predictions.
     public var isPro = true
     public var planLabel: String?

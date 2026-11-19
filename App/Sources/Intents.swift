@@ -73,7 +73,7 @@ struct SetChargeLimitIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         _ = try await ChargeControlBridge.update { $0.limit = limit }
-        return .result(dialog: limit >= 100 ? "Charge limit is off — charging to 100%." : "Charge limit set to \(limit)%.")
+        return .result(dialog: limit >= 100 ? "Charge limit is off. Charging to 100%." : "Charge limit set to \(limit)%.")
     }
 }
 

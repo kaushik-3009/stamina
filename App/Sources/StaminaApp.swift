@@ -9,6 +9,7 @@ struct StaminaApp: App {
     @State private var helper = HelperModel()
     @State private var license = LicenseModel()
     @State private var installer = HelperInstaller()
+    @State private var updater = Updater()
     @AppStorage(SettingsKeys.menuBarStyle) private var style: MenuBarStyle = .percent
 
     init() { LegacyMigration.run() }
@@ -22,8 +23,14 @@ struct StaminaApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView(chargeLimit: model.state.chargeLimit, helper: helper, license: license)
+            SettingsView(chargeLimit: model.state.chargeLimit, helper: helper, license: license,
+                         updates: updater.controls)
         }
+
+        Window("Battery Report", id: WindowIDs.report) {
+            ReportWindow(model: model, license: license)
+        }
+        .defaultSize(width: 760, height: 860)
 
         Window("Welcome to Stamina", id: WindowIDs.onboarding) {
             OnboardingContent(installer: installer, license: license)
@@ -71,11 +78,12 @@ struct PopoverContent: View {
     let helper: HelperModel
     let license: LicenseModel
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         var state = model.state
         state.isPro = license.isPro
-        if case .pro = license.plan { state.planLabel = nil } else { state.planLabel = license.plan.label }
+        if case .pro = license.plan { state.planLabel = nil } else { state.planLabel = license.plan.shortLabel }
         return PopoverView(state: state, actions: PopoverActions(
             openSettings: {
                 openSettings()
@@ -92,6 +100,10 @@ struct PopoverContent: View {
                     }
                     model.helperStatus = helper.status
                 }
+            },
+            openReport: {
+                NSApp.activate()
+                openWindow(id: WindowIDs.report)
             }
         ))
         .onAppear {
@@ -106,5 +118,20 @@ struct PopoverContent: View {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+    }
+}
+
+/// The Battery Report window; asks the model to build the report when opened.
+struct ReportWindow: View {
+    let model: LiveModel
+    let license: LicenseModel
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        ReportView(state: model.state, isPro: license.isPro) {
+            openSettings()
+            WindowFocus.focusSettings()
+        }
+        .task { model.refreshReport() }
     }
 }

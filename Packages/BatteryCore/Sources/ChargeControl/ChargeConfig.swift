@@ -19,6 +19,9 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
     public var calibration: Calibration?
     /// One-time raise of the limit (e.g. "charge to 100% for tomorrow").
     public var boost: Boost?
+    /// Turn Low Power Mode on when on battery at or below this percent
+    /// (100 = whenever on battery), and off again when plugged in.
+    public var lowPowerAt: Int?
 
     public enum LEDMode: String, Codable, Sendable, CaseIterable {
         case system      // macOS controls the MagSafe LED
@@ -78,6 +81,7 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
         topUp = try c.decodeIfPresent(TopUp.self, forKey: .topUp)
         calibration = try c.decodeIfPresent(Calibration.self, forKey: .calibration)
         boost = try c.decodeIfPresent(Boost.self, forKey: .boost)
+        lowPowerAt = try c.decodeIfPresent(Int.self, forKey: .lowPowerAt)
     }
 
     /// Clamped to safe values — the helper never trusts the client blindly.
@@ -98,7 +102,14 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
             b.until = min(b.until, Date().addingTimeInterval(Boost.maxDuration))
             c.boost = b.until > Date() ? b : nil
         }
+        if let l = lowPowerAt { c.lowPowerAt = min(max(l, 5), 100) }
         return c
+    }
+
+    /// Whether Low Power Mode should be on right now; nil when the rule is off.
+    public func lowPowerWanted(percent: Int, pluggedIn: Bool) -> Bool? {
+        guard let at = lowPowerAt else { return nil }
+        return !pluggedIn && (at >= 100 || percent <= at)
     }
 
     /// Charging resumes below this.

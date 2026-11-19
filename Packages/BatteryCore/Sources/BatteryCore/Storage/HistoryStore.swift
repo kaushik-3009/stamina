@@ -335,6 +335,30 @@ public final class HistoryStore {
         }
     }
 
+    /// Per-hour detail for pattern analysis: rolled-up hours plus the recent raw minutes.
+    public func hourDetails(since: Date) throws -> [HourDetail] {
+        let t = Int(since.timeIntervalSince1970)
+        return try query("""
+            SELECT ts, minutes, battery_minutes, charging_minutes, avg_percent, min_percent, max_percent,
+                   discharge_mwh, avg_brightness FROM hourly WHERE ts >= ?
+            UNION ALL
+            SELECT ts / 3600 * 3600, COUNT(*), SUM(1 - external), SUM(charging), AVG(percent), MIN(percent), MAX(percent),
+                   SUM(CASE WHEN battery_mw < 0 AND external = 0 THEN -battery_mw ELSE 0 END) / 60.0, AVG(brightness)
+            FROM samples WHERE ts >= ? GROUP BY ts / 3600
+            ORDER BY 1
+            """, [t, t]) { st in
+            HourDetail(start: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
+                       minutes: Int(sqlite3_column_int(st, 1)),
+                       batteryMinutes: Int(sqlite3_column_int(st, 2)),
+                       chargingMinutes: Int(sqlite3_column_int(st, 3)),
+                       avgPercent: Self.optDouble(st, 4) ?? 0,
+                       minPercent: Int(sqlite3_column_int(st, 5)),
+                       maxPercent: Int(sqlite3_column_int(st, 6)),
+                       dischargeWh: (Self.optDouble(st, 7) ?? 0) / 1000,
+                       brightness: Self.optDouble(st, 8))
+        }
+    }
+
     /// One health reading per day (latest wins).
     public func recordHealth(_ p: HealthPoint) throws {
         let day = Int(Calendar.current.startOfDay(for: p.day).timeIntervalSince1970)

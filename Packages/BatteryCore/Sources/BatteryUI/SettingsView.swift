@@ -10,21 +10,27 @@ public enum SettingsKeys {
 
 public enum WindowIDs {
     public static let onboarding = "onboarding"
+    public static let report = "report"
 }
 
 public struct SettingsView: View {
     let chargeLimit: NativeChargeLimit?
     let helper: HelperModel
     let license: LicenseModel
+    let updates: UpdateControls?
     @Environment(\.openWindow) private var openWindow
     @AppStorage(SettingsKeys.menuBarStyle) private var style: MenuBarStyle = .percent
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @State private var confirmRemove = false
+    @State private var removing = false
 
-    public init(chargeLimit: NativeChargeLimit?, helper: HelperModel, license: LicenseModel) {
+    public init(chargeLimit: NativeChargeLimit?, helper: HelperModel, license: LicenseModel,
+                updates: UpdateControls? = nil) {
         self.chargeLimit = chargeLimit
         self.helper = helper
         self.license = license
+        self.updates = updates
     }
 
     public var body: some View {
@@ -38,8 +44,29 @@ public struct SettingsView: View {
                     Text(loginError).font(.caption).foregroundStyle(.red)
                 }
                 Button("Run setup again…") { openWindow(id: WindowIDs.onboarding) }
+                Section {
+                    Button("Remove charge helper…", role: .destructive) { confirmRemove = true }
+                        .disabled(removing)
+                } footer: {
+                    Text("Charging goes back to normal right away. Remove the helper before deleting Stamina.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
+            .confirmationDialog("Remove the charge helper?", isPresented: $confirmRemove) {
+                Button("Remove", role: .destructive) {
+                    removing = true
+                    Task {
+                        // Hand charging back to macOS before the helper goes away.
+                        await helper.update { $0 = .default }
+                        await HelperInstaller().uninstall()
+                        await helper.refresh()
+                        removing = false
+                    }
+                }
+            } message: {
+                Text("Charge limits and the other charging features stop working until you run setup again.")
+            }
             .tabItem { Label("General", systemImage: "gearshape") }
 
             ChargingSettingsView(helper: helper, nativeLimit: chargeLimit, isPro: license.isPro)
@@ -57,6 +84,9 @@ public struct SettingsView: View {
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
                     .foregroundStyle(.secondary)
                 Text("All data stays on this Mac.").font(.caption).foregroundStyle(.secondary)
+                if let updates {
+                    UpdateSection(updates: updates).padding(.top, 10)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .tabItem { Label("About", systemImage: "info.circle") }
@@ -73,6 +103,26 @@ public struct SettingsView: View {
         } catch {
             loginError = error.localizedDescription
             launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+}
+
+/// Hooks into the app's updater (Sparkle lives in the app target, not here).
+public struct UpdateControls {
+    public var canCheck: () -> Bool
+    public var check: () -> Void
+    public var automatic: Binding<Bool>
+    public init(canCheck: @escaping () -> Bool, check: @escaping () -> Void, automatic: Binding<Bool>) {
+        self.canCheck = canCheck; self.check = check; self.automatic = automatic
+    }
+}
+
+struct UpdateSection: View {
+    let updates: UpdateControls
+    var body: some View {
+        VStack(spacing: 6) {
+            Button("Check for Updates…", action: updates.check).disabled(!updates.canCheck())
+            Toggle("Check automatically", isOn: updates.automatic).toggleStyle(.checkbox).font(.caption)
         }
     }
 }

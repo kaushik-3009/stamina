@@ -120,8 +120,9 @@ Makefile                   run · previews · live · test · stats · xcbuild
       `AdapterDetails.Watts` (USB-PD contract survives the cut); 5 s settle
       after each switch; flap guard pauses the limit 10 min after >3 switches
       in 2 min. SMC `AC-*` keys don't reflect the cut (AC-M just cycles).
-- [ ] Verify: full sail cycle (75→70→75), sleep with adapter cut, LED-off persistence,
-      AdapterDetails on physical unplug
+- [x] Verify full sail cycle — 2026-11-19: limit 78 / range 2 → OFF at 78, ON at 76, OFF at 78.
+      While cut, IOKit reports ExternalConnected=No; AdapterDetails still present (fallback works)
+- [ ] Verify: sleep with adapter cut, LED-off persistence, AdapterDetails on physical unplug
 - Note: while sailing the Mac *is* on battery, so macOS applies on-battery
   display settings once per transition ("Slightly dim the display on battery").
   Mention in onboarding.
@@ -165,7 +166,7 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [x] Popover split into Insights / Apps / History tabs (max ≈660 pt tall)
 - [x] One-click boost from charging advice (helper `boost`), "Quit app" on runaway insight
 - [ ] Per-app-mix learned rate (needs weeks of data)
-- [ ] Weekly profile view (heatmap) in a History window
+- [x] Weekly profile view (heatmap) in the Battery Report window
 
 ### M6 — Product
 - [x] Onboarding window (4 steps): welcome, helper install/approval status,
@@ -184,10 +185,17 @@ Makefile                   run · previews · live · test · stats · xcbuild
       ID signing, notarization, stapled DMG
 - [ ] **Needs Apple Developer account:** run release.sh; test SMAppService path
 - [ ] Payment provider (Lemon Squeezy / Paddle) → webhook calls licensetool logic
-- [ ] Sparkle updates (needs hosting + EdDSA key)
+- [x] Sparkle 2 integrated (SPM, About → Check for Updates, nested code re-signed in embed-helper.sh);
+      inert until SUPublicEDKey is set — `Tools/sparkle.sh keys`, then `Tools/sparkle.sh appcast <dir>`
+- [x] Battery Report window (Pro): weekly drain heatmap, charging habits, recent charge sessions,
+      energy share (screen vs apps), daily use, health trend; habit + background-app insights
+- [x] Low Power Mode automation (helper runs pmset on rule transitions only) — needs `make helper`
+- [x] Settings → General → Remove charge helper
+- [ ] Keyboard backlight power (private CoreBrightness) — deferred
+- [ ] Calendar-aware charging advice (EventKit, opt-in) — deferred
 - [x] Shortcuts (App Intents: status, set limit, charge to full, discharge, MagSafe light) + desktop widget (small/medium). App now builds with xcodebuild (`make app`); widget reads ~/Library/Application Support/Stamina/Widget/snapshot.json via a read-only sandbox exception
       (`sudo xcodebuild -runFirstLaunch` still pending)
-- [ ] Product name + website; app icon
+- [x] Product name (Stamina) + app icon; one-page website in website/ (Cloudflare Pages-ready; price placeholder $12)
 
 ---
 

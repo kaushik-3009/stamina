@@ -25,6 +25,19 @@ cat > "$app/Contents/Library/LaunchDaemons/$label.plist" <<EOF2
 </dict>
 </plist>
 EOF2
+# Sparkle's nested helpers must carry our signature too (inside out).
+sp="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
+if [[ -d $sp ]]; then
+  for x in "$sp/XPCServices/Installer.xpc" "$sp/Autoupdate" "$sp/Updater.app"; do
+    [[ -e $x ]] && codesign --force --sign "$sign" --options runtime "$@" "$x" >/dev/null
+  done
+  [[ -e $sp/XPCServices/Downloader.xpc ]] && codesign --force --sign "$sign" --options runtime \
+      --preserve-metadata=entitlements "$@" "$sp/XPCServices/Downloader.xpc" >/dev/null
+  codesign --force --sign "$sign" --options runtime "$@" "$app/Contents/Frameworks/Sparkle.framework" >/dev/null
+fi
 codesign --force --sign "$sign" --identifier $label --options runtime "$@" "$app/Contents/MacOS/batteryhelper" >/dev/null
-codesign --force --sign "$sign" --identifier app.getstamina.mac --options runtime "$@" "$app" >/dev/null
+# Ad-hoc signatures carry no Team ID, so hardened-runtime library validation would
+# refuse Sparkle.framework. Dev builds skip the runtime flag; Developer ID builds keep it.
+rt=(--options runtime); [[ $sign == - ]] && rt=()
+codesign --force --sign "$sign" --identifier app.getstamina.mac $rt "$@" "$app" >/dev/null
 echo "$app"

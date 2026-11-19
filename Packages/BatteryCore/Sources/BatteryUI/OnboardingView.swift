@@ -68,7 +68,7 @@ public struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 bullet("chart.bar.xaxis", "Live power use, per app, with plain-English insights")
                 bullet("bolt.batteryblock", "Charge limits, sailing, heat protection, schedules")
-                bullet("lock.shield", "Everything stays on this Mac — no accounts, no tracking")
+                bullet("lock.shield", "Everything stays on this Mac. No account, no tracking.")
                 bullet("leaf", "Uses about 20 MB of memory and almost no CPU")
             }
             .padding(.top, 4)
@@ -102,7 +102,7 @@ public struct OnboardingView: View {
                 .padding(6)
             }
             if let e = installer.error { Text(e).font(.caption).foregroundStyle(.red) }
-            Text("You can skip this — monitoring and insights work without it.")
+            Text("You can skip this. Monitoring and insights work without it.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .task {
@@ -141,7 +141,7 @@ public struct OnboardingView: View {
                 openAtLogin = on
                 try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
             }))
-            Text(license.plan.label == "Free" ? "You're on the free plan." : "\(license.plan.label) — all Pro features are unlocked.")
+            Text(license.plan.label == "Free" ? "You're on the free plan." : "\(license.plan.label). All Pro features are unlocked.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

@@ -60,7 +60,7 @@ public enum ChargePolicy {
             return Decision(cutAdapter: false, reason: "On battery")
         }
         if i.percent <= safetyFloor {
-            return Decision(cutAdapter: false, reason: "Charging — battery below \(safetyFloor)%",
+            return Decision(cutAdapter: false, reason: "Charging, battery below \(safetyFloor)%",
                             dischargeDone: c.dischargeTo != nil)
         }
 
@@ -75,7 +75,7 @@ public enum ChargePolicy {
             let hot = t >= Double(h) || (i.heatPaused && t > Double(h) - heatHysteresis)
             if hot && i.percent < effectiveLimit(c, i) {
                 return Decision(cutAdapter: true,
-                                reason: "Battery \(Int(t.rounded())) °C — charging paused until it cools to \(h - Int(heatHysteresis)) °C",
+                                reason: "Battery \(Int(t.rounded())) °C. Charging paused until it cools to \(h - Int(heatHysteresis)) °C",
                                 heatPaused: true)
             }
             heatPaused = false
@@ -102,11 +102,11 @@ public enum ChargePolicy {
         }
         let resume = topUpActive ? limit - 1 : c.resumeAt
         if i.percent >= limit {
-            return Decision(cutAdapter: true, reason: "Limit \(limit)% reached — running on battery to \(resume)%",
+            return Decision(cutAdapter: true, reason: "Limit \(limit)% reached. Running on battery to \(resume)%",
                             dischargeDone: dischargeDone)
         }
         if i.adapterCut && i.percent > resume {
-            return Decision(cutAdapter: true, reason: "Sailing — charging resumes at \(resume)%",
+            return Decision(cutAdapter: true, reason: "Resting on the charger. Charging resumes at \(resume)%",
                             dischargeDone: dischargeDone)
         }
         return Decision(cutAdapter: false,
@@ -145,26 +145,26 @@ public enum ChargePolicy {
         switch cal.phase {
         case .discharging:
             if i.percent > ChargeConfig.Calibration.dischargeTarget {
-                return Decision(cutAdapter: true, reason: "Calibrating 1/3 — discharging to \(ChargeConfig.Calibration.dischargeTarget)%")
+                return Decision(cutAdapter: true, reason: "Calibrating 1/3: discharging to \(ChargeConfig.Calibration.dischargeTarget)%")
             }
-            return Decision(cutAdapter: false, reason: "Calibrating 2/3 — charging to 100%",
+            return Decision(cutAdapter: false, reason: "Calibrating 2/3: charging to 100%",
                             calibrationChange: .some(.init(phase: .charging)))
         case .charging:
             if let n = i.nativeLimit, n < 100 {
                 return Decision(cutAdapter: false,
-                                reason: "Calibration waiting — turn off macOS Charge Limit (\(n)%) in System Settings → Battery")
+                                reason: "Calibration waiting. Turn off macOS Charge Limit (\(n)%) in System Settings → Battery")
             }
             if i.percent >= 100 {
-                return Decision(cutAdapter: false, reason: "Calibrating 3/3 — resting at 100% for an hour",
+                return Decision(cutAdapter: false, reason: "Calibrating 3/3: resting at 100% for an hour",
                                 calibrationChange: .some(.init(phase: .resting,
                                                                restUntil: i.now.addingTimeInterval(ChargeConfig.Calibration.rest))))
             }
-            return Decision(cutAdapter: false, reason: "Calibrating 2/3 — charging to 100%")
+            return Decision(cutAdapter: false, reason: "Calibrating 2/3: charging to 100%")
         case .resting:
             if let until = cal.restUntil, i.now >= until {
                 return Decision(cutAdapter: false, reason: "Calibration complete", calibrationChange: .some(nil))
             }
-            return Decision(cutAdapter: false, reason: "Calibrating 3/3 — resting at 100%")
+            return Decision(cutAdapter: false, reason: "Calibrating 3/3: resting at 100%")
         }
     }
 

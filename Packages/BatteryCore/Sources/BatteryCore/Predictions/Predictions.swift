@@ -162,7 +162,7 @@ public enum ChargingAdvisor {
 
         guard let s = start, hours > 0 else {
             return ChargingAdvice(title: "Mostly plugged in for the next day",
-                                  detail: limit < 100 ? "Keeping the \(limit)% limit is ideal — the battery stays out of the stressful top range."
+                                  detail: limit < 100 ? "Keeping the \(limit)% limit is ideal. The battery stays out of the stressful top range."
                                                       : "A charge limit of 80% would reduce wear while you're plugged in.",
                                   suggestedLimit: limit < 100 ? nil : 80, neededPercent: nil)
         }
@@ -178,7 +178,7 @@ public enum ChargingAdvisor {
         }
         let suggest = min(100, Int((Double(needed) / 5).rounded(.up)) * 5)
         return ChargingAdvice(title: "Charge to \(suggest)% before then",
-                              detail: "\(stretch) — more than your \(limit)% limit. Raise it for this stretch, then go back.",
+                              detail: "\(stretch), more than your \(limit)% limit. Raise it for this stretch, then go back.",
                               suggestedLimit: suggest, neededPercent: needed)
     }
 }

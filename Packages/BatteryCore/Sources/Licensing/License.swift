@@ -117,6 +117,15 @@ public enum Plan: Sendable, Equatable {
         case .free: "Free"
         }
     }
+
+    /// Compact form for tight spots like the popover footer.
+    public var shortLabel: String {
+        switch self {
+        case .pro: "Pro"
+        case .trial(let d): "Trial · \(d)d"
+        case .free: "Free"
+        }
+    }
 }
 
 /// Where the license and trial live. The trial start is kept in two places so

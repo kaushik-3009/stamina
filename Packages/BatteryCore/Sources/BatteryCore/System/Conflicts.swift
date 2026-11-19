@@ -18,7 +18,7 @@ public enum ConflictDetector {
     static let known: [Known] = [
         Known(name: "AlDente",
               paths: ["/Applications/AlDente.app", "/Library/PrivilegedHelperTools/com.apphousekitchen.aldente-pro.helper"],
-              advice: "Quit AlDente or turn off its charge limit — two apps controlling charging will fight."),
+              advice: "Quit AlDente or turn off its charge limit. Two apps controlling charging will fight."),
         Known(name: "Battery Toolkit",
               paths: ["/Applications/Battery Toolkit.app", "/Library/LaunchDaemons/me.mhaeuser.batterytoolkitd.plist",
                       "/Library/PrivilegedHelperTools/me.mhaeuser.batterytoolkitd"],

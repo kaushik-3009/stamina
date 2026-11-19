@@ -11,3 +11,5 @@ App/Info.plist
 previews/
 App/.build/
 App/Widget/Info.plist
+.claude/settings.local.json
+.vercel/
