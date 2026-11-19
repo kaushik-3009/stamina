@@ -1,0 +1,272 @@
+import Foundation
+import SQLite3
+
+/// One row of history, written about once a minute.
+public struct PowerSample: Sendable, Equatable {
+    public var time: Date
+    public var percent: Int
+    public var isCharging: Bool
+    public var externalConnected: Bool
+    public var systemWatts: Double?
+    public var batteryWatts: Double?       // negative = discharging
+    public var adapterWatts: Double?
+    public var temperature: Double?
+    public var brightness: Double?         // 0–1
+    public var gpuWatts: Double?
+    public var externalDisplays: Int
+    public var lidClosed: Bool
+    public var lowPowerMode: Bool
+
+    public init(time: Date, percent: Int, isCharging: Bool, externalConnected: Bool,
+                systemWatts: Double? = nil, batteryWatts: Double? = nil, adapterWatts: Double? = nil,
+                temperature: Double? = nil, brightness: Double? = nil, gpuWatts: Double? = nil,
+                externalDisplays: Int = 0, lidClosed: Bool = false, lowPowerMode: Bool = false) {
+        self.time = time; self.percent = percent; self.isCharging = isCharging
+        self.externalConnected = externalConnected; self.systemWatts = systemWatts
+        self.batteryWatts = batteryWatts; self.adapterWatts = adapterWatts; self.temperature = temperature
+        self.brightness = brightness; self.gpuWatts = gpuWatts; self.externalDisplays = externalDisplays
+        self.lidClosed = lidClosed; self.lowPowerMode = lowPowerMode
+    }
+}
+
+/// Energy one app used during one minute.
+public struct AppEnergy: Sendable, Equatable {
+    public var time: Date
+    public var app: String
+    public var joules: Double
+    public var cpuSeconds: Double
+    public var wakeups: Int
+
+    public init(time: Date, app: String, joules: Double, cpuSeconds: Double, wakeups: Int) {
+        self.time = time; self.app = app; self.joules = joules; self.cpuSeconds = cpuSeconds; self.wakeups = wakeups
+    }
+}
+
+public struct AppTotal: Sendable, Equatable {
+    public let app: String
+    public let joules: Double
+    public let cpuSeconds: Double
+    public let wakeups: Int
+}
+
+public enum HistoryStoreError: Error, CustomStringConvertible {
+    case sqlite(String)
+    public var description: String { switch self { case .sqlite(let m): "SQLite: \(m)" } }
+}
+
+/// Local history: minute-level rows for recent days, hourly rollups after that.
+/// Typical size: ~1.5 MB per month of minute data. Not thread-safe; own it from one actor.
+public final class HistoryStore {
+    private var db: OpaquePointer?
+
+    public static let schemaVersion: Int32 = 1
+
+    /// Opens (or creates) the database. Pass nil for an in-memory store (tests, previews).
+    public init(url: URL?) throws {
+        if let url {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        let path = url?.path ?? ":memory:"
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK
+        else { throw HistoryStoreError.sqlite(String(cString: sqlite3_errmsg(db))) }
+        try exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")
+        try migrate()
+    }
+
+    deinit { sqlite3_close_v2(db) }
+
+    /// Default location: ~/Library/Application Support/BatteryToolkit/history.sqlite
+    public static var defaultURL: URL {
+        URL.applicationSupportDirectory.appending(path: "BatteryToolkit/history.sqlite")
+    }
+
+    private func migrate() throws {
+        let version = try scalarInt("PRAGMA user_version") ?? 0
+        guard version < Self.schemaVersion else { return }
+        try exec("""
+        CREATE TABLE IF NOT EXISTS samples (
+            ts INTEGER PRIMARY KEY, percent INTEGER NOT NULL, charging INTEGER NOT NULL,
+            external INTEGER NOT NULL, system_mw INTEGER, battery_mw INTEGER, adapter_mw INTEGER,
+            temp_c REAL, brightness REAL, gpu_mw INTEGER, ext_displays INTEGER NOT NULL DEFAULT 0,
+            lid_closed INTEGER NOT NULL DEFAULT 0, low_power INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS app_energy (
+            ts INTEGER NOT NULL, app TEXT NOT NULL, energy_mj INTEGER NOT NULL,
+            cpu_ms INTEGER NOT NULL, wakeups INTEGER NOT NULL, PRIMARY KEY (ts, app)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS hourly (
+            ts INTEGER PRIMARY KEY, avg_percent REAL, min_percent INTEGER, max_percent INTEGER,
+            avg_system_mw REAL, discharge_mwh REAL, charging_minutes INTEGER, minutes INTEGER,
+            max_temp_c REAL, avg_brightness REAL
+        );
+        CREATE TABLE IF NOT EXISTS app_hourly (
+            ts INTEGER NOT NULL, app TEXT NOT NULL, energy_mj INTEGER NOT NULL,
+            cpu_ms INTEGER NOT NULL, wakeups INTEGER NOT NULL, PRIMARY KEY (ts, app)
+        ) WITHOUT ROWID;
+        PRAGMA user_version = \(Self.schemaVersion);
+        """)
+    }
+
+    // MARK: - Writes
+
+    public func insert(_ s: PowerSample) throws {
+        try run("""
+            INSERT OR REPLACE INTO samples (ts, percent, charging, external, system_mw, battery_mw, adapter_mw,
+              temp_c, brightness, gpu_mw, ext_displays, lid_closed, low_power)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            [Int(s.time.timeIntervalSince1970), s.percent, s.isCharging, s.externalConnected,
+             s.systemWatts.map(Self.mw), s.batteryWatts.map(Self.mw), s.adapterWatts.map(Self.mw),
+             s.temperature, s.brightness, s.gpuWatts.map(Self.mw), s.externalDisplays, s.lidClosed, s.lowPowerMode])
+    }
+
+    public func insert(_ rows: [AppEnergy]) throws {
+        guard !rows.isEmpty else { return }
+        try exec("BEGIN")
+        do {
+            for r in rows {
+                try run("""
+                    INSERT INTO app_energy (ts, app, energy_mj, cpu_ms, wakeups) VALUES (?,?,?,?,?)
+                    ON CONFLICT(ts, app) DO UPDATE SET energy_mj = energy_mj + excluded.energy_mj,
+                      cpu_ms = cpu_ms + excluded.cpu_ms, wakeups = wakeups + excluded.wakeups
+                    """,
+                    [Int(r.time.timeIntervalSince1970), r.app, Int((r.joules * 1000).rounded()),
+                     Int((r.cpuSeconds * 1000).rounded()), r.wakeups])
+            }
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// Folds minute rows older than `cutoff` into hourly rows and deletes them.
+    /// Discharge energy integrates negative battery power over each minute.
+    public func rollUp(before cutoff: Date) throws {
+        let c = Int(cutoff.timeIntervalSince1970) / 3600 * 3600   // only whole hours
+        try exec("BEGIN")
+        do {
+            try run("""
+                INSERT OR REPLACE INTO hourly
+                SELECT ts / 3600 * 3600, AVG(percent), MIN(percent), MAX(percent), AVG(system_mw),
+                       SUM(CASE WHEN battery_mw < 0 THEN -battery_mw ELSE 0 END) / 60.0,
+                       SUM(charging), COUNT(*), MAX(temp_c), AVG(brightness)
+                FROM samples WHERE ts < ? GROUP BY ts / 3600
+                """, [c])
+            try run("""
+                INSERT OR REPLACE INTO app_hourly
+                SELECT ts / 3600 * 3600, app, SUM(energy_mj), SUM(cpu_ms), SUM(wakeups)
+                FROM app_energy WHERE ts < ? GROUP BY ts / 3600, app
+                """, [c])
+            try run("DELETE FROM samples WHERE ts < ?", [c])
+            try run("DELETE FROM app_energy WHERE ts < ?", [c])
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
+    // MARK: - Reads
+
+    public func samples(since: Date) throws -> [PowerSample] {
+        try query("""
+            SELECT ts, percent, charging, external, system_mw, battery_mw, adapter_mw, temp_c, brightness,
+                   gpu_mw, ext_displays, lid_closed, low_power
+            FROM samples WHERE ts >= ? ORDER BY ts
+            """, [Int(since.timeIntervalSince1970)]) { st in
+            PowerSample(
+                time: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
+                percent: Int(sqlite3_column_int(st, 1)),
+                isCharging: sqlite3_column_int(st, 2) != 0,
+                externalConnected: sqlite3_column_int(st, 3) != 0,
+                systemWatts: Self.optInt(st, 4).map(Self.watts),
+                batteryWatts: Self.optInt(st, 5).map(Self.watts),
+                adapterWatts: Self.optInt(st, 6).map(Self.watts),
+                temperature: Self.optDouble(st, 7),
+                brightness: Self.optDouble(st, 8),
+                gpuWatts: Self.optInt(st, 9).map(Self.watts),
+                externalDisplays: Int(sqlite3_column_int(st, 10)),
+                lidClosed: sqlite3_column_int(st, 11) != 0,
+                lowPowerMode: sqlite3_column_int(st, 12) != 0
+            )
+        }
+    }
+
+    /// Apps ranked by energy since `since`, across minute and hourly tables.
+    public func topApps(since: Date, limit: Int = 20) throws -> [AppTotal] {
+        let t = Int(since.timeIntervalSince1970)
+        return try query("""
+            SELECT app, SUM(energy_mj), SUM(cpu_ms), SUM(wakeups) FROM (
+              SELECT app, energy_mj, cpu_ms, wakeups FROM app_energy WHERE ts >= ?
+              UNION ALL
+              SELECT app, energy_mj, cpu_ms, wakeups FROM app_hourly WHERE ts >= ?
+            ) GROUP BY app ORDER BY SUM(energy_mj) DESC LIMIT ?
+            """, [t, t, limit]) { st in
+            AppTotal(app: String(cString: sqlite3_column_text(st, 0)),
+                     joules: Double(sqlite3_column_int64(st, 1)) / 1000,
+                     cpuSeconds: Double(sqlite3_column_int64(st, 2)) / 1000,
+                     wakeups: Int(sqlite3_column_int64(st, 3)))
+        }
+    }
+
+    public func hourlyCount() throws -> Int { try scalarInt("SELECT COUNT(*) FROM hourly") ?? 0 }
+
+    // MARK: - SQLite plumbing
+
+    private static func mw(_ w: Double) -> Int { Int((w * 1000).rounded()) }
+    private static func watts(_ mw: Int) -> Double { Double(mw) / 1000 }
+
+    private static func optInt(_ st: OpaquePointer, _ i: Int32) -> Int? {
+        sqlite3_column_type(st, i) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(st, i))
+    }
+    private static func optDouble(_ st: OpaquePointer, _ i: Int32) -> Double? {
+        sqlite3_column_type(st, i) == SQLITE_NULL ? nil : sqlite3_column_double(st, i)
+    }
+
+    private func error() -> HistoryStoreError { .sqlite(String(cString: sqlite3_errmsg(db))) }
+
+    private func exec(_ sql: String) throws {
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { throw error() }
+    }
+
+    private func prepare(_ sql: String, _ params: [Any?]) throws -> OpaquePointer {
+        var st: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK, let st else { throw error() }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (i, p) in params.enumerated() {
+            let idx = Int32(i + 1)
+            switch p {
+            case nil: sqlite3_bind_null(st, idx)
+            case let v as Bool: sqlite3_bind_int(st, idx, v ? 1 : 0)
+            case let v as Int: sqlite3_bind_int64(st, idx, Int64(v))
+            case let v as Double: sqlite3_bind_double(st, idx, v)
+            case let v as String: sqlite3_bind_text(st, idx, v, -1, transient)
+            default: sqlite3_finalize(st); throw HistoryStoreError.sqlite("unsupported bind type \(type(of: p!))")
+            }
+        }
+        return st
+    }
+
+    private func run(_ sql: String, _ params: [Any?]) throws {
+        let st = try prepare(sql, params)
+        defer { sqlite3_finalize(st) }
+        guard sqlite3_step(st) == SQLITE_DONE else { throw error() }
+    }
+
+    private func query<T>(_ sql: String, _ params: [Any?], row: (OpaquePointer) -> T) throws -> [T] {
+        let st = try prepare(sql, params)
+        defer { sqlite3_finalize(st) }
+        var out: [T] = []
+        while true {
+            let rc = sqlite3_step(st)
+            if rc == SQLITE_ROW { out.append(row(st)) }
+            else if rc == SQLITE_DONE { return out }
+            else { throw error() }
+        }
+    }
+
+    private func scalarInt(_ sql: String) throws -> Int? {
+        try query(sql, []) { sqlite3_column_type($0, 0) == SQLITE_NULL ? nil : Int(sqlite3_column_int64($0, 0)) }.first ?? nil
+    }
+}

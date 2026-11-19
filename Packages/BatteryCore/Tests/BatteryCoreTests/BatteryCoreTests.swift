@@ -103,3 +103,66 @@ struct SMCDecodingTests {
         #expect(SMCValue(key: "TEST", type: "ui8 ", bytes: [0xAB, 0x01]).hex == "ab01")
     }
 }
+
+@Suite("HistoryStore")
+struct HistoryStoreTests {
+    let base = Date(timeIntervalSince1970: 1_800_000_000)   // on an hour boundary
+
+    @Test func roundTripsSamples() throws {
+        let store = try HistoryStore(url: nil)
+        let s = PowerSample(time: base, percent: 72, isCharging: false, externalConnected: false,
+                            systemWatts: 7.5, batteryWatts: -7.5, temperature: 31.2, brightness: 0.6,
+                            externalDisplays: 1)
+        try store.insert(s)
+        #expect(try store.samples(since: base) == [s])
+        #expect(try store.samples(since: base.addingTimeInterval(1)).isEmpty)
+    }
+
+    @Test func mergesAppEnergyInSameMinuteAndRanks() throws {
+        let store = try HistoryStore(url: nil)
+        try store.insert([
+            AppEnergy(time: base, app: "Chrome", joules: 30, cpuSeconds: 10, wakeups: 100),
+            AppEnergy(time: base, app: "Slack", joules: 5, cpuSeconds: 2, wakeups: 40),
+        ])
+        try store.insert([AppEnergy(time: base, app: "Chrome", joules: 12, cpuSeconds: 3, wakeups: 10)])
+        let top = try store.topApps(since: base)
+        #expect(top.map(\.app) == ["Chrome", "Slack"])
+        #expect(top[0].joules == 42)
+        #expect(top[0].wakeups == 110)
+    }
+
+    @Test func rollsUpOldMinutesIntoHours() throws {
+        let store = try HistoryStore(url: nil)
+        for m in 0..<60 {   // one hour on battery at 6 W
+            try store.insert(PowerSample(time: base.addingTimeInterval(Double(m * 60)), percent: 80 - m / 10,
+                                         isCharging: false, externalConnected: false, systemWatts: 6, batteryWatts: -6))
+            try store.insert([AppEnergy(time: base.addingTimeInterval(Double(m * 60)), app: "Xcode",
+                                        joules: 60, cpuSeconds: 30, wakeups: 1)])
+        }
+        try store.rollUp(before: base.addingTimeInterval(3600))
+        #expect(try store.samples(since: base).isEmpty)
+        #expect(try store.hourlyCount() == 1)
+        let top = try store.topApps(since: base)   // still visible from the hourly table
+        #expect(top.first?.app == "Xcode")
+        #expect(top.first?.joules == 3600)
+    }
+}
+
+@Suite("ProcessSampler")
+struct ProcessSamplerTests {
+    @Test func findsAppBundle() {
+        #expect(ProcessSampler.appBundle("/Applications/Google Chrome.app/Contents/Frameworks/x/Helper")
+            == "/Applications/Google Chrome.app")
+        #expect(ProcessSampler.appBundle("/usr/libexec/powerd") == nil)
+    }
+
+    @Test func seesOwnProcess() {
+        let s = ProcessSampler()
+        _ = s.next()
+        var x = 0.0
+        for i in 0..<2_000_000 { x += Double(i).squareRoot() }   // burn a little CPU
+        #expect(x > 0)
+        let usage = s.next()
+        #expect(usage.contains { $0.pid == getpid() && $0.cpuSeconds > 0 })
+    }
+}

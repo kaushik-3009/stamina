@@ -14,10 +14,12 @@ let package = Package(
             name: "CSMC",
             linkerSettings: [.linkedFramework("IOKit")]
         ),
+        // Runtime-loaded wrapper over the private libIOReport (CPU/GPU/ANE energy).
+        .target(name: "CIOReport"),
         .target(
             name: "BatteryCore",
-            dependencies: ["CSMC"],
-            linkerSettings: [.linkedFramework("IOKit")]
+            dependencies: ["CSMC", "CIOReport"],
+            linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("CoreGraphics")]
         ),
         .executableTarget(
             name: "btdiag",

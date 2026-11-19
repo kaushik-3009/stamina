@@ -61,4 +61,11 @@ kern_return_t csmc_key_count(io_connect_t conn, uint32_t *count);
 /// Key name at an index (for enumeration).
 kern_return_t csmc_key_at_index(io_connect_t conn, uint32_t index, uint32_t *key, uint8_t *result);
 
+/// Fail-safe for write tests: remembers one key's original bytes and installs
+/// SIGINT/SIGTERM/SIGHUP/SIGQUIT handlers that write them back before exiting.
+/// Call csmc_restore_now() on the normal exit path. SIGKILL cannot be caught.
+void csmc_arm_restore(io_connect_t conn, uint32_t key, const uint8_t *original, uint32_t size);
+/// Writes the armed original value back (once) and disarms. Returns the SMC result byte, 0 = OK.
+uint8_t csmc_restore_now(void);
+
 #endif

@@ -63,6 +63,20 @@ public final class SMC {
         guard result == 0 else { throw SMCError.smcResult(key, result) }
     }
 
+    /// Remembers `original` and writes it back if the process gets SIGINT/SIGTERM/SIGHUP/SIGQUIT.
+    /// Only one key can be armed at a time. Pair with `SMC.restoreArmed()` on the normal path.
+    public func armRestore(_ original: SMCValue) {
+        original.bytes.withUnsafeBufferPointer {
+            csmc_arm_restore(conn, original.key.code, $0.baseAddress, UInt32($0.count))
+        }
+    }
+
+    /// Writes back the armed original (if any). Returns true on success.
+    @discardableResult
+    public static func restoreArmed() -> Bool {
+        csmc_restore_now() == 0
+    }
+
     public func keyCount() throws -> Int {
         var count: UInt32 = 0
         let kr = csmc_key_count(conn, &count)

@@ -5,3 +5,4 @@ DerivedData/
 build/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
+.build-dev/

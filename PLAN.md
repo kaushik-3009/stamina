@@ -64,12 +64,20 @@ project.yml                XcodeGen spec                            [M2]
 - [ ] **Find the macOS 27 charge-inhibit key** (CHTE is gone — see findings)
 
 ### M1 — Monitoring core
-- [ ] IOReport sampler: CPU (E/P clusters), GPU, ANE power + frequencies
-- [ ] Per-process energy (`proc_pid_rusage` v6: energy, wakeups, disk I/O)
-- [ ] Power assertions (who is keeping the Mac awake)
-- [ ] Display brightness, keyboard backlight, external displays, thermal state
-- [ ] Sleep/wake log + overnight drain
-- [ ] SQLite store: in-memory ring buffer → 1-min aggregates → hourly rollups
+- [x] IOReport sampler (runtime-loaded `libIOReport`) — GPU energy works;
+      **CPU/ANE/DRAM/DISP energy read 0 unprivileged on macOS 27** (root check pending)
+- [x] Live system power from SMC: `PSTR` total, `PDTR` adapter, `B0AC` battery mA (~1 Hz)
+- [x] Per-process energy (`proc_pid_rusage` v6: `ri_energy_nj`, wakeups, disk I/O),
+      rolled up to apps via the responsible-PID API — works unprivileged
+- [x] Power assertions (who is keeping the Mac / display awake)
+- [x] Brightness (DisplayServices), displays, lid, thermal state, Low Power Mode,
+      last wake/sleep reason
+- [x] SQLite store: minute rows → hourly rollups, app energy merge, tests
+- [x] `Recorder`: ties it together (≈12 MB RSS, ≈0.26% CPU in a debug build at 5 s ticks)
+- [ ] Keyboard backlight (CoreBrightness, private)
+- [ ] Sleep/wake events + overnight drain (NSWorkspace notifications in the app, M2)
+- [ ] CPU/GPU frequencies & residency (IOReport state channels)
+- [ ] Root-only process visibility via the helper (M3)
 
 ### M2 — Menu bar app
 - [ ] XcodeGen `project.yml`, app target, build/sign scripts
@@ -159,6 +167,18 @@ project.yml                XcodeGen spec                            [M2]
 - macOS 27 does its own periodic "micro-calibration" to 100% that no
   third-party app can block.
 
+**Root write tests on this Mac (2026-11-18, `btdiag test …`):**
+- **`CHIE = 0x08` cuts adapter power — WORKS.** Adapter draw fell 7.1 W →
+  0.18 W within ~2 s, battery took over at ≈ −550 mA, restored to `00`
+  cleanly. This gives us sub-80% limits, sailing and discharge-while-plugged.
+- **`ACLC` writes are accepted** (no SMC error); read-back lags one write
+  behind (the SMC applies writes asynchronously). **LED change confirmed by
+  eye — WORKS** (off / orange / green / system control).
+- **IOReport CPU/ANE/DRAM/DISP energy is 0 even as root** on macOS 27; only
+  GPU Energy reports. CPU power must come from summed per-process energy
+  (`ri_energy_nj`, all processes via the helper) — candidate SMC rails
+  (`PHPC`, `PHPS`, `PHPM`) to be correlated against load.
+
 **Our M3 strategy (in order):**
 1. **Native limit (80–100%)** — read/set Apple's charge limit the way
    System Settings does. Investigate the PowerUIAgent / smartcharging path.
@@ -166,7 +186,8 @@ project.yml                XcodeGen spec                            [M2]
 2. **Adapter cutoff via `CHIE`** (root, helper) — for limits below 80%,
    sailing ranges and "discharge while plugged in". Only enforceable while
    awake. Verify `CHIE` is actually writable as root on macOS 27 first.
-3. **MagSafe LED via `ACLC`** (root) — verify writability as root.
+3. **MagSafe LED via `ACLC`** (root) — verified: 01 off, 04 orange, 03 green,
+   00 system control.
 4. Our value-add on top: heat protection, schedules, top-up, insights —
    these are logic layered on 1–3, not new hardware access.
 - Battery registry values refresh every few seconds, not per second; 1 Hz

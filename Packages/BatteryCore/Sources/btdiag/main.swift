@@ -26,6 +26,11 @@ func usage() -> Never {
       smc probe            probe charge-control, LED and temperature keys
       smc read KEY...      read raw SMC keys
       smc list [PREFIX]    list SMC keys
+
+    root-only write tests (auto-restore on exit / Ctrl-C):
+      test adapter [secs]  cut adapter power via CHIE, watch battery take over
+      test led             cycle the MagSafe LED via ACLC
+      restore adapter|led  reset CHIE / ACLC to defaults (recovery)
     """)
     exit(2)
 }
@@ -194,6 +199,82 @@ case "json":
     print(String(decoding: data, as: UTF8.self))
 case "smc":
     smcCommand(args.dropFirst())
+case "test":
+    let rest = args.dropFirst()
+    switch rest.first {
+    case "adapter": testAdapter(seconds: rest.dropFirst().first.flatMap(Int.init).map { min(max($0, 1), 60) } ?? 10)
+    case "led": testLED()
+    default: usage()
+    }
+case "ioreport":
+    // Discovery: list channels in a group with their 1-second deltas.
+    let group = args.dropFirst().first ?? "Energy Model"
+    guard let s = IOReportSampler(groups: [group]) else { fail("IOReport group '\(group)' unavailable") }
+    _ = s.next()
+    Thread.sleep(forTimeInterval: args.dropFirst(2).first.flatMap(Double.init) ?? 1)
+    guard let (chs, secs) = s.next() else { fail("no sample") }
+    for c in chs {
+        let v: String
+        if let j = c.joules { v = fmt(j / secs, 3, " W") }
+        else if let raw = c.value { v = "\(raw) \(c.unit)" }
+        else { v = c.states.filter { $0.residency > 0 }.map { "\($0.name)=\($0.residency)" }.joined(separator: " ") }
+        print("\(c.subgroup.isEmpty ? "-" : c.subgroup) | \(c.name) | \(v) [raw \(c.value.map(String.init) ?? "-") \(c.unit)]")
+    }
+case "apps":
+    // Top apps by energy over an interval (helpers rolled up into their app).
+    let secs = args.dropFirst().first.flatMap(Double.init) ?? 3
+    let sampler = ProcessSampler()
+    _ = sampler.next()
+    Thread.sleep(forTimeInterval: secs)
+    let procs = sampler.next()
+    let apps = sampler.groupByApp(procs)
+    let system = openSMC()?.readIfPresent("PSTR")?.number
+    print("Top apps over \(fmt(secs, 0)) s (Mac total now: \(fmt(system, 2, " W")), \(procs.count) active processes)")
+    print("APP                              WATTS    CPU%   WAKE/s   DISK KB/s  PROCS")
+    for a in apps.prefix(15) {
+        print("\(a.name.padding(toLength: 30, withPad: " ", startingAt: 0))  \(pad(fmt(a.watts, 3), 7))  "
+            + "\(pad(fmt(a.cpuPercent, 1), 6))  \(pad(fmt(a.wakeupsPerSecond, 0), 7))  "
+            + "\(pad(fmt(a.diskBytesPerSecond / 1024, 0), 10))  \(pad("\(a.pids.count)", 5))")
+    }
+    if geteuid() != 0 { print("(only your processes are visible; system processes need the root helper)") }
+case "system":
+    let st = SystemStateReader.read()
+    print("System")
+    print("  Brightness        \(st.builtInBrightness.map { fmt($0 * 100, 0, "%") } ?? "—")")
+    print("  Displays          \(st.activeDisplays) active, \(st.externalDisplays) external")
+    print("  Lid               \(st.lidClosed.map { $0 ? "closed" : "open" } ?? "—")")
+    print("  Thermal state     \(st.thermalState.rawValue)")
+    print("  Low Power Mode    \(st.lowPowerMode ? "on" : "off")")
+    print("  Last wake         \(st.wakeType ?? "—") — \(st.lastWakeReason ?? "—")")
+    print("  Last sleep        \(st.lastSleepReason ?? "—")")
+    print("\nKeeping the Mac awake")
+    for a in SystemStateReader.assertions() {
+        print("  \(a.processName.padding(toLength: 22, withPad: " ", startingAt: 0)) \(a.type.padding(toLength: 34, withPad: " ", startingAt: 0)) \(a.name)")
+    }
+case "record":
+    // Records to a database: btdiag record [minutes] [path]. Short flush for a quick demo.
+    let minutes = args.dropFirst().first.flatMap(Double.init) ?? 2
+    let url = args.dropFirst(2).first.map { URL(fileURLWithPath: $0) } ?? HistoryStore.defaultURL
+    do {
+        let store = try HistoryStore(url: url)
+        let rec = Recorder(store: store, flushInterval: 30)
+        let start = Date()
+        print("Recording to \(url.path) for \(fmt(minutes, 0)) min (row every 30 s)...")
+        while Date().timeIntervalSince(start) < minutes * 60 {
+            if try rec.tick() {
+                let top = rec.latestApps.prefix(3).map { "\($0.name) \(fmt($0.watts, 2, " W"))" }.joined(separator: ", ")
+                print("  row written: Mac \(fmt(rec.latestSystemWatts, 2, " W")) — top: \(top)")
+            }
+            Thread.sleep(forTimeInterval: 5)
+        }
+        let rows = try store.samples(since: start.addingTimeInterval(-120))
+        print("\(rows.count) samples. Top apps since start:")
+        for a in try store.topApps(since: start.addingTimeInterval(-120), limit: 5) {
+            print("  \(a.app.padding(toLength: 28, withPad: " ", startingAt: 0)) \(fmt(a.joules, 1, " J"))  CPU \(fmt(a.cpuSeconds, 1, " s"))")
+        }
+    } catch { fail("\(error)") }
+case "restore":
+    restoreDefaults(args.dropFirst().first)
 default:
     usage()
 }

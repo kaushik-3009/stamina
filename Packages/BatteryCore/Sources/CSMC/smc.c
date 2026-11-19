@@ -110,3 +110,44 @@ kern_return_t csmc_key_at_index(io_connect_t conn, uint32_t index, uint32_t *key
     if (kr == kIOReturnSuccess && key) *key = out.key;
     return kr;
 }
+
+// MARK: - Restore-on-signal fail-safe
+
+#include <signal.h>
+#include <unistd.h>
+
+static volatile sig_atomic_t g_armed = 0;
+static io_connect_t g_restore_conn = 0;
+static uint32_t g_restore_key = 0;
+static uint8_t g_restore_bytes[32];
+static uint32_t g_restore_size = 0;
+
+uint8_t csmc_restore_now(void) {
+    if (!g_armed) return 0;
+    g_armed = 0;
+    uint8_t result = 0xFF;
+    csmc_write(g_restore_conn, g_restore_key, g_restore_bytes, g_restore_size, &result);
+    return result;
+}
+
+static void restore_and_exit(int sig) {
+    csmc_restore_now();
+    static const char msg[] = "\nrestored original SMC value after signal\n";
+    write(STDERR_FILENO, msg, sizeof msg - 1);
+    _exit(128 + sig);
+}
+
+void csmc_arm_restore(io_connect_t conn, uint32_t key, const uint8_t *original, uint32_t size) {
+    if (size > 32) size = 32;
+    g_restore_conn = conn;
+    g_restore_key = key;
+    memcpy(g_restore_bytes, original, size);
+    g_restore_size = size;
+    g_armed = 1;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = restore_and_exit;
+    sigemptyset(&sa.sa_mask);
+    int sigs[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT};
+    for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; i++) sigaction(sigs[i], &sa, NULL);
+}
