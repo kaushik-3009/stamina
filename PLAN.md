@@ -146,8 +146,8 @@ Makefile                   run · previews · live · test · stats · xcbuild
       brightness on battery, Low Power Mode at ≤25%, busy GPU
 - [x] Store schema v2 (migrates in place): on-battery minutes in hourly
       rollups, `sleep_sessions`, range queries, `dischargeWatts`
-- [ ] System notifications for warnings (opt-in)
-- [ ] Per-app "% battery per hour" phrasing in the app list
+- [x] System notifications for warnings (opt-in; Settings → Notifications)
+- [x] Per-app "% battery per hour" in the app list
 - [ ] Root processes (WindowServer, kernel_task) in Apps via the helper
 - [ ] Per-model display power curve (calibrate by sweeping brightness)
 
@@ -163,7 +163,7 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [x] Health forecast: daily health log (schema v3); cycles to 80% from wear
       per cycle; date when ≥14 days of history (regression on health)
 - [x] Popover split into Insights / Apps / History tabs (max ≈660 pt tall)
-- [ ] "Raise limit for tomorrow" one-click action from advice (helper)
+- [x] One-click boost from charging advice (helper `boost`), "Quit app" on runaway insight
 - [ ] Per-app-mix learned rate (needs weeks of data)
 - [ ] Weekly profile view (heatmap) in a History window
 

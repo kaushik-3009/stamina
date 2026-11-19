@@ -49,16 +49,19 @@ public enum Fixtures {
             history: history(endingAt: 62),
             insights: [
                 Insight(id: "runaway", severity: .warning, icon: "flame", title: "Google Chrome is using a lot of power",
-                        detail: "Averaging 3.4 W over the last 10 minutes — 42% of your Mac's power. Quitting it would add about 1.2 h."),
+                        detail: "Averaging 3.4 W over the last 10 minutes — 42% of your Mac's power. Quitting it would add about 1.2 h.",
+                        action: .quitApp("Google Chrome")),
                 Insight(id: "brightness", severity: .tip, icon: "sun.max", title: "Brightness is at 90%",
                         detail: "Dropping to 50% saves about 2.5 W ≈ 45 min more battery."),
                 Insight(id: "sleep", severity: .info, icon: "moon", title: "Slept well: 2% in 8 h", detail: "Sleep drain was 0.3%/h."),
             ],
             breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3)).with {
                 $0.timeLeft = TimeEstimate(minutes: 287, low: 230, high: 340, basis: "last 15 min + your usual")
-                $0.advice = ChargingAdvice(title: "80% is plenty",
-                                           detail: "Your usual 4 h unplugged from 9 AM takes about 44% (+10% spare).",
-                                           suggestedLimit: nil, neededPercent: 54)
+                $0.advice = ChargingAdvice(title: "Charge to 95% before then",
+                                           detail: "Your usual 6 h unplugged from 9 AM takes about 78% (+10% spare).",
+                                           suggestedLimit: 95, neededPercent: 88)
+                $0.helper = HelperStatus(version: "0.1.0", config: ChargeConfig(limit: 80, sailRange: 5, dischargeTo: nil, led: .system),
+                                         adapterCut: false, reason: "Charging to 80%", percent: 62, pluggedIn: false, lastError: nil)
                 $0.healthForecast = HealthForecast(health: 0.94, cyclesTo80: 650, date80: Date(timeIntervalSince1970: 1_870_000_000),
                                                    lossPerMonth: 0.004, basis: "42 days of history")
             }),

@@ -6,8 +6,12 @@ import SwiftUI
 public struct PopoverActions {
     public var openSettings: () -> Void = {}
     public var quit: () -> Void = {}
-    public init(openSettings: @escaping () -> Void = {}, quit: @escaping () -> Void = {}) {
-        self.openSettings = openSettings; self.quit = quit
+    public var quitApp: (String) -> Void = { _ in }
+    /// Raise the limit to this percent for the next 24 h (nil cancels).
+    public var boost: (Int?) -> Void = { _ in }
+    public init(openSettings: @escaping () -> Void = {}, quit: @escaping () -> Void = {},
+                quitApp: @escaping (String) -> Void = { _ in }, boost: @escaping (Int?) -> Void = { _ in }) {
+        self.openSettings = openSettings; self.quit = quit; self.quitApp = quitApp; self.boost = boost
     }
 }
 
@@ -28,6 +32,8 @@ public struct PopoverView: View {
     }
 
     static let contentHeight: CGFloat = 300
+    /// Previews pass a larger value (ImageRenderer can't draw the ScrollView).
+    public var contentHeight: CGFloat = PopoverView.contentHeight
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -42,7 +48,7 @@ public struct PopoverView: View {
                 tabContent
                 ScrollView { tabContent }.scrollIndicators(.never)
             }
-            .frame(height: Self.contentHeight, alignment: .top)
+            .frame(height: contentHeight, alignment: .top)
             Divider()
             Footer(state: state, actions: actions)
         }
@@ -57,8 +63,8 @@ extension PopoverView {
             switch tab {
             case .insights:
                 if state.isPro {
-                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
-                    PredictionList(state: state)
+                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3)), quitApp: actions.quitApp) }
+                    PredictionList(state: state, boost: actions.boost)
                     if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
                         Text("Nothing unusual right now.").font(.callout).foregroundStyle(.secondary)
                     }
@@ -66,7 +72,8 @@ extension PopoverView {
                     ProUpsell(count: state.insights.count, openSettings: actions.openSettings)
                 }
             case .apps:
-                AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
+                AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange,
+                           fullWh: state.battery.flatMap(Predictor.fullWh))
                 if !AwakeList.group(state.keepingAwake).isEmpty {
                     AwakeList(assertions: state.keepingAwake)
                 }
@@ -302,6 +309,7 @@ struct ProUpsell: View {
 
 struct PredictionList: View {
     let state: DashboardState
+    var boost: (Int?) -> Void = { _ in }
 
     var body: some View {
         let rows = self.rows
@@ -317,6 +325,9 @@ struct PredictionList: View {
                                 Text(r.detail).font(.caption).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            if let a = r.action {
+                                ActionButton(title: a.title, color: .blue, action: a.run).padding(.top, 3)
+                            }
                         }
                     }
                 }
@@ -324,7 +335,21 @@ struct PredictionList: View {
         }
     }
 
-    struct Row { let icon: String; let title: String; let detail: String }
+    struct RowAction { let title: String; let run: () -> Void }
+    struct Row {
+        let icon: String; let title: String; let detail: String
+        var action: RowAction? = nil
+    }
+
+    /// One-tap follow-up for the charging advice (needs the helper).
+    var adviceAction: RowAction? {
+        guard let helper = state.helper else { return nil }
+        if let b = helper.config.boost, b.until > Date() {
+            return RowAction(title: "Cancel boost to \(b.target)%") { boost(nil) }
+        }
+        guard let target = state.advice?.suggestedLimit, target > state.effectiveLimit else { return nil }
+        return RowAction(title: "Charge to \(target)% for the next day") { boost(target) }
+    }
 
     var rows: [Row] {
         var out: [Row] = []
@@ -337,7 +362,7 @@ struct PredictionList: View {
                            detail: "Likely \(range) · based on \(t.basis)"))
         }
         if let a = state.advice {
-            out.append(Row(icon: "calendar.badge.clock", title: a.title, detail: a.detail))
+            out.append(Row(icon: "calendar.badge.clock", title: a.title, detail: a.detail, action: adviceAction))
         }
         if let h = state.healthForecast {
             var detail = "\(h.basis)"
@@ -356,6 +381,7 @@ struct PredictionList: View {
 
 struct InsightList: View {
     let insights: [Insight]
+    var quitApp: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -369,6 +395,10 @@ struct InsightList: View {
                         Text(i.title).font(.callout.weight(.medium))
                         Text(i.detail).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        if case .quitApp(let name)? = i.action {
+                            ActionButton(title: "Quit \(name)", color: color(i.severity)) { quitApp(name) }
+                                .padding(.top, 3)
+                        }
                     }
                 }
                 .padding(8)
@@ -435,10 +465,11 @@ public enum AppRange: String, CaseIterable, Sendable { case now = "Now", day = "
 struct AppSection: View {
     let live: [DashboardState.AppRow]
     let day: [DashboardState.AppRow]
+    let fullWh: Double?
     @State private var range: AppRange
 
-    init(live: [DashboardState.AppRow], day: [DashboardState.AppRow], initial: AppRange) {
-        self.live = live; self.day = day
+    init(live: [DashboardState.AppRow], day: [DashboardState.AppRow], initial: AppRange, fullWh: Double? = nil) {
+        self.live = live; self.day = day; self.fullWh = fullWh
         _range = State(initialValue: initial == .now && live.isEmpty ? .day : initial)
     }
 
@@ -465,7 +496,7 @@ struct AppSection: View {
                 Text(range == .now ? "Open apps appear here after a moment." : "Collecting — check back in a few minutes.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                AppList(apps: apps)
+                AppList(apps: apps, fullWh: fullWh)
             }
         }
     }
@@ -473,6 +504,14 @@ struct AppSection: View {
 
 struct AppList: View {
     let apps: [DashboardState.AppRow]
+    var fullWh: Double?
+
+    /// Watts as share of a full battery per hour — easier to feel than watts.
+    func perHour(_ w: Double) -> String? {
+        guard let wh = fullWh, wh > 1 else { return nil }
+        let p = w / wh * 100
+        return p < 0.5 ? "<1%/h" : String(format: "%.0f%%/h", p)
+    }
 
     var body: some View {
         let top = Array(apps.prefix(5))
@@ -485,9 +524,13 @@ struct AppList: View {
                         HStack {
                             Text(app.name).lineLimit(1)
                             Spacer()
+                            if let ph = perHour(app.watts) {
+                                Text(ph).monospacedDigit().foregroundStyle(.primary.opacity(0.8))
+                            }
                             Text(Format.watts(app.watts, digits: 2))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
+                                .frame(minWidth: 56, alignment: .trailing)
                         }
                         .font(.callout)
                         GeometryReader { g in
@@ -600,6 +643,22 @@ struct Stat: View {
             .labelStyle(.titleAndIcon)
             .foregroundStyle(.secondary)
             .monospacedDigit()
+    }
+}
+
+struct ActionButton: View {
+    let title: String
+    let color: Color
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.caption.weight(.semibold))
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Capsule().fill(color.opacity(0.15)))
+                .foregroundStyle(color)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

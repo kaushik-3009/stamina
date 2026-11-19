@@ -75,7 +75,7 @@ public enum Predictor {
         return Double(mAh) * Double(b.voltage) / 1_000_000
     }
 
-    static func fullWh(_ b: BatterySnapshot) -> Double? {
+    public static func fullWh(_ b: BatterySnapshot) -> Double? {
         guard let mAh = b.fullChargeCapacity ?? b.nominalChargeCapacity, b.voltage > 0 else { return nil }
         return Double(mAh) * Double(b.voltage) / 1_000_000
     }

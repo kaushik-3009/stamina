@@ -49,6 +49,11 @@ func helperCommand(_ args: ArraySlice<String>) {
     case "discharge":
         guard let n = args.dropFirst().first.flatMap(Int.init) else { usage() }
         change { c in c.dischargeTo = n }
+    case "boost":   // boost N HOURS | boost off
+        if args.dropFirst().first == "off" { change { c in c.boost = nil }; break }
+        guard let n = args.dropFirst().first.flatMap(Int.init) else { usage() }
+        let h = args.dropFirst(2).first.flatMap(Double.init) ?? 24
+        change { c in c.boost = .init(target: n, until: Date().addingTimeInterval(h * 3600)) }
     case "led":
         guard let m = args.dropFirst().first.flatMap(ChargeConfig.LEDMode.init(rawValue:)) else { usage() }
         change { c in c.led = m }

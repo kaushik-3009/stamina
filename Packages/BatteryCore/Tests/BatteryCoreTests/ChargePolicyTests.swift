@@ -79,10 +79,24 @@ struct ChargePolicyM6Tests {
         let at = { (h: Int) in self.utc.date(from: DateComponents(year: 2026, month: 11, day: 18, hour: h))! }
         #expect(run(c, pct: 70, now: at(3)).cutAdapter)                // 03:00 — normal 60% limit
         #expect(!run(c, pct: 70, now: at(7)).cutAdapter)               // 07:00 — topping up
-        #expect(run(c, pct: 70, now: at(7)).reason.contains("Topping up"))
+        #expect(run(c, pct: 70, now: at(7)).reason.contains("for your schedule"))
         #expect(run(c, pct: 70, now: at(11)).cutAdapter)               // 11:00 — window over
         let sat = utc.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 7))!
         #expect(run(c, pct: 70, now: sat).cutAdapter)                  // weekend: no top-up
+    }
+
+    @Test func boostRaisesLimitUntilItExpires() {
+        let now = Date()
+        var c = ChargeConfig(limit: 70, sailRange: 5, dischargeTo: nil, led: .system,
+                             boost: .init(target: 95, until: now.addingTimeInterval(3600)))
+        #expect(!run(c, pct: 80, now: now).cutAdapter)
+        #expect(run(c, pct: 80, now: now).reason.contains("one-time boost"))
+        #expect(run(c, pct: 95, now: now).cutAdapter)                           // reached boost target
+        #expect(run(c, pct: 80, now: now.addingTimeInterval(7200)).cutAdapter)  // expired → 70% again
+        c.boost = .init(target: 40, until: now.addingTimeInterval(3600))
+        #expect(c.sanitized.boost?.target == 70)                                // never lowers the limit
+        c.boost = .init(target: 100, until: now.addingTimeInterval(-10))
+        #expect(c.sanitized.boost == nil)                                       // expired boosts are dropped
     }
 
     @Test func calibrationRunsThroughPhases() {

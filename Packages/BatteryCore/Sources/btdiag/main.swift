@@ -37,6 +37,7 @@ func usage() -> Never {
       helper limit N [S]   charge limit N% (sail S%, default 5)
       helper off           no limit
       helper discharge N   run from battery down to N% while plugged in
+      helper boost N [H]   raise the limit to N% for H hours (default 24); `boost off` cancels
       helper led system|off
     """)
     exit(2)

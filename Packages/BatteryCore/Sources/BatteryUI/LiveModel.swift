@@ -44,6 +44,13 @@ public final class LiveModel {
     private var profileBuilt = Date.distantPast
     private var recentAppWatts = 0.0
     private var smoothedWatts: [String: Double] = [:]
+    private var planChecked = (at: Date.distantPast, pro: false)
+
+    /// Licence check, cached for a minute (it reads a file).
+    private var isPro: Bool {
+        if Date().timeIntervalSince(planChecked.at) > 60 { planChecked = (Date(), LicenseStore().plan().isPro) }
+        return planChecked.pro
+    }
     private var sleepStart: (time: Date, percent: Int, plugged: Bool)?
     private var observers: [NSObjectProtocol] = []
 
@@ -130,6 +137,7 @@ public final class LiveModel {
             refreshSlowData()
         }
         publishWidget()
+        Notifier.shared.check(state, isPro: isPro)
         if Date().timeIntervalSince(lastRollUp) > 3600 {
             lastRollUp = Date()
             try? recorder.store.rollUp(before: Date().addingTimeInterval(-48 * 3600))
@@ -141,7 +149,7 @@ public final class LiveModel {
     /// Writes the widget snapshot when its content changed, and asks WidgetKit
     /// to reload sparingly (reloads are budgeted by the system, ~40–70 a day).
     private func publishWidget() {
-        guard var snap = Self.widgetSnapshot(state, isPro: LicenseStore().plan().isPro) else { return }
+        guard var snap = Self.widgetSnapshot(state, isPro: isPro) else { return }
         let now = Date()
         snap.topApps = snap.topApps.map { app in
             var a = app

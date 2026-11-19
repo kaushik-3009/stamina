@@ -45,6 +45,9 @@ public struct SettingsView: View {
             ChargingSettingsView(helper: helper, nativeLimit: chargeLimit, isPro: license.isPro)
                 .tabItem { Label("Charging", systemImage: "bolt.batteryblock") }
 
+            NotificationSettingsView(isPro: license.isPro)
+                .tabItem { Label("Notifications", systemImage: "bell.badge") }
+
             LicenseSettingsView(license: license)
                 .tabItem { Label("Pro", systemImage: "star") }
 

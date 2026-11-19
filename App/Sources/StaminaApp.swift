@@ -81,7 +81,18 @@ struct PopoverContent: View {
                 openSettings()
                 WindowFocus.focusSettings()
             },
-            quit: { NSApp.terminate(nil) }
+            quit: { NSApp.terminate(nil) },
+            quitApp: { name in
+                NSWorkspace.shared.runningApplications.first { $0.localizedName == name }?.terminate()
+            },
+            boost: { target in
+                Task {
+                    await helper.update { c in
+                        c.boost = target.map { .init(target: $0, until: Date().addingTimeInterval(24 * 3600)) }
+                    }
+                    model.helperStatus = helper.status
+                }
+            }
         ))
         .onAppear {
             model.popoverOpen = true

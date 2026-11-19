@@ -91,8 +91,9 @@ public enum ChargePolicy {
 
         let limit = effectiveLimit(c, i)
         let topUpActive = limit > c.limit
+        let why = boostActive(c, i) ? "one-time boost" : "your schedule"
         if limit >= 100 {
-            return Decision(cutAdapter: false, reason: topUpActive ? "Topping up to 100% for your schedule" : "Charging normally",
+            return Decision(cutAdapter: false, reason: topUpActive ? "Charging to 100% for \(why)" : "Charging normally",
                             dischargeDone: dischargeDone)
         }
         if let native = i.nativeLimit, native <= limit {
@@ -109,17 +110,24 @@ public enum ChargePolicy {
                             dischargeDone: dischargeDone)
         }
         return Decision(cutAdapter: false,
-                        reason: topUpActive ? "Topping up to \(limit)% for your schedule" : "Charging to \(limit)%",
+                        reason: topUpActive ? "Charging to \(limit)% for \(why)" : "Charging to \(limit)%",
                         dischargeDone: dischargeDone)
     }
 
-    /// The limit right now, raised during a top-up window.
+    /// The limit right now, raised during a top-up window or a one-time boost.
     public static func effectiveLimit(_ c: ChargeConfig, _ i: Inputs) -> Int {
+        var limit = c.limit
+        if boostActive(c, i), let b = c.boost { limit = max(limit, b.target) }
         guard let t = c.topUp, let deadline = nextDeadline(t, after: i.now.addingTimeInterval(-ChargeConfig.TopUp.grace), calendar: i.calendar)
-        else { return c.limit }
+        else { return limit }
         let start = deadline.addingTimeInterval(-ChargeConfig.TopUp.lead)
         let end = deadline.addingTimeInterval(ChargeConfig.TopUp.grace)
-        return (start...end).contains(i.now) ? max(c.limit, t.target) : c.limit
+        return (start...end).contains(i.now) ? max(limit, t.target) : limit
+    }
+
+    static func boostActive(_ c: ChargeConfig, _ i: Inputs) -> Bool {
+        guard let b = c.boost else { return false }
+        return i.now < b.until
     }
 
     /// The first scheduled time at or after `date`.

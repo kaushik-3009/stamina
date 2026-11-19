@@ -17,6 +17,8 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
     public var topUp: TopUp?
     /// Running calibration cycle, if any.
     public var calibration: Calibration?
+    /// One-time raise of the limit (e.g. "charge to 100% for tomorrow").
+    public var boost: Boost?
 
     public enum LEDMode: String, Codable, Sendable, CaseIterable {
         case system      // macOS controls the MagSafe LED
@@ -37,6 +39,14 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
         public static let grace: TimeInterval = 3600
     }
 
+    public struct Boost: Codable, Sendable, Equatable {
+        public var target: Int
+        public var until: Date
+        public init(target: Int, until: Date) { self.target = target; self.until = until }
+        /// Longest a one-time boost may last.
+        public static let maxDuration: TimeInterval = 48 * 3600
+    }
+
     /// Discharge to 15%, charge to 100%, rest an hour so the gauge re-learns.
     public struct Calibration: Codable, Sendable, Equatable {
         public enum Phase: String, Codable, Sendable { case discharging, charging, resting }
@@ -53,9 +63,9 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
     public static let heatLimitRange = 30...50
 
     public init(limit: Int, sailRange: Int, dischargeTo: Int?, led: LEDMode,
-                heatLimit: Int? = nil, topUp: TopUp? = nil, calibration: Calibration? = nil) {
+                heatLimit: Int? = nil, topUp: TopUp? = nil, calibration: Calibration? = nil, boost: Boost? = nil) {
         self.limit = limit; self.sailRange = sailRange; self.dischargeTo = dischargeTo; self.led = led
-        self.heatLimit = heatLimit; self.topUp = topUp; self.calibration = calibration
+        self.heatLimit = heatLimit; self.topUp = topUp; self.calibration = calibration; self.boost = boost
     }
 
     public init(from d: Decoder) throws {
@@ -67,6 +77,7 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
         heatLimit = try c.decodeIfPresent(Int.self, forKey: .heatLimit)
         topUp = try c.decodeIfPresent(TopUp.self, forKey: .topUp)
         calibration = try c.decodeIfPresent(Calibration.self, forKey: .calibration)
+        boost = try c.decodeIfPresent(Boost.self, forKey: .boost)
     }
 
     /// Clamped to safe values — the helper never trusts the client blindly.
@@ -81,6 +92,11 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
             t.target = min(max(t.target, c.limit), 100)
             t.weekdays = t.weekdays.filter { (1...7).contains($0) }
             c.topUp = t.weekdays.isEmpty ? nil : t
+        }
+        if var b = boost {
+            b.target = min(max(b.target, c.limit), 100)
+            b.until = min(b.until, Date().addingTimeInterval(Boost.maxDuration))
+            c.boost = b.until > Date() ? b : nil
         }
         return c
     }

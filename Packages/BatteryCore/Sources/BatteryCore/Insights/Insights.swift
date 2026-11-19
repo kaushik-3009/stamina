@@ -12,9 +12,16 @@ public struct Insight: Sendable, Equatable, Identifiable {
     public var icon: String          // SF Symbol
     public var title: String
     public var detail: String
+    /// Something the user can do about it right from the insight.
+    public var action: Action?
 
-    public init(id: String, severity: Severity, icon: String, title: String, detail: String) {
+    public enum Action: Sendable, Equatable {
+        case quitApp(String)
+    }
+
+    public init(id: String, severity: Severity, icon: String, title: String, detail: String, action: Action? = nil) {
         self.id = id; self.severity = severity; self.icon = icon; self.title = title; self.detail = detail
+        self.action = action
     }
 }
 
@@ -113,7 +120,7 @@ public enum InsightEngine {
             detail += " Quitting it would add about \(fmtMin(m))."
         }
         return Insight(id: "runaway-\(top.name)", severity: .warning, icon: "flame",
-                       title: "\(top.name) is using a lot of power", detail: detail)
+                       title: "\(top.name) is using a lot of power", detail: detail, action: .quitApp(top.name))
     }
 
     static func drainVsUsual(_ i: InsightInput) -> Insight? {

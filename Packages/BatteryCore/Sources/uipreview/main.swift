@@ -52,7 +52,7 @@ func main() {
 
     for (name, state) in Fixtures.all {
         for dark in [false, true] {
-            render(PopoverView(state: state), dark: dark,
+            render(PopoverView(state: state).tall(), dark: dark,
                    to: out.appendingPathComponent("popover-\(name)\(dark ? "-dark" : "").png"))
             if name == "on-battery" && !dark {
                 render(PopoverView(state: state, tab: .apps), dark: false,
@@ -75,3 +75,7 @@ MainActor.assumeIsolated { main() }
 // asserts; skip teardown.
 fflush(stdout)
 exit(0)
+
+extension PopoverView {
+    func tall() -> PopoverView { var v = self; v.contentHeight = 520; return v }
+}
