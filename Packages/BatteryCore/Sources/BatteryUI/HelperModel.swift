@@ -30,14 +30,16 @@ public final class HelperModel {
     public func update(_ change: (inout ChargeConfig) -> Void) async {
         guard var c = status?.config else { return }
         change(&c)
+        // Show the change immediately; the helper's reply confirms (or reverts) it.
+        status?.config = c.sanitized
         busy = true
         defer { busy = false }
         do {
             try await client.apply(c)
             try? await Task.sleep(for: .milliseconds(250))
-            await refresh()
         } catch {
             self.error = "\(error)"
         }
+        await refresh()
     }
 }

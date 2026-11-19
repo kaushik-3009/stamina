@@ -6,7 +6,8 @@ build/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 .build-dev/
-BatteryToolkit.xcodeproj/
+Stamina.xcodeproj/
 App/Info.plist
 previews/
 App/.build/
+App/Widget/Info.plist

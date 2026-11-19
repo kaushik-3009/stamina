@@ -19,16 +19,21 @@ trap 'mv $cfg.bak $cfg' EXIT
 sed -i '' "s/TEAMID_PLACEHOLDER/$TEAM_ID/" $cfg
 
 echo "→ building $version (release, team-pinned XPC requirement)"
-(cd App && swift build -c release -j 4 -q -Xswiftc -DRELEASE)
 (cd Packages/BatteryCore && swift build -c release -j 4 --product batteryhelper -q -Xswiftc -DRELEASE)
-
+xcodegen generate --quiet
 out=build/release
 rm -rf $out && mkdir -p $out
-SIGN_ID="$SIGN_ID" Tools/bundle.sh App/.build/release/Stamina $out $version Packages/BatteryCore/.build/release/batteryhelper
+xcodebuild -project Stamina.xcodeproj -scheme Stamina -configuration Release \
+  -derivedDataPath build/xcode-release -jobs 4 -quiet build \
+  CODE_SIGN_IDENTITY="$SIGN_ID" DEVELOPMENT_TEAM="$TEAM_ID" \
+  OTHER_CODE_SIGN_FLAGS="--timestamp" OTHER_SWIFT_FLAGS='$(inherited) -DRELEASE' \
+  CURRENT_PROJECT_VERSION=1 MARKETING_VERSION=$version
+ditto build/xcode-release/Build/Products/Release/Stamina.app $out/Stamina.app
 app=$out/Stamina.app
-# Re-sign with secure timestamps (bundle.sh signs helper first, then app).
-codesign --force --sign "$SIGN_ID" --identifier app.getstamina.helper --options runtime --timestamp $app/Contents/MacOS/batteryhelper
-codesign --force --sign "$SIGN_ID" --identifier app.getstamina.mac --options runtime --timestamp $app
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" $app/Contents/Info.plist
+SIGN_ID="$SIGN_ID" Tools/embed-helper.sh $app Packages/BatteryCore/.build/release/batteryhelper --timestamp
+# The app binary must carry the team-pinned requirement, not the dev one.
+strings $app/Contents/MacOS/Stamina | grep -q "anchor apple generic" || { echo "RELEASE flag missing in app"; exit 1; }
 codesign --verify --strict --verbose=2 $app
 
 echo "→ notarizing app"

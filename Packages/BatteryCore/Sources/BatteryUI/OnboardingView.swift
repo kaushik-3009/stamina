@@ -51,7 +51,8 @@ public struct OnboardingView: View {
             }
             .padding(16)
         }
-        .frame(width: 520, height: 420)
+        .frame(width: 520, height: 440)
+        .bringsWindowForward()
         .onAppear { installer.refresh() }
     }
 

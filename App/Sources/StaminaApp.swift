@@ -78,8 +78,8 @@ struct PopoverContent: View {
         if case .pro = license.plan { state.planLabel = nil } else { state.planLabel = license.plan.label }
         return PopoverView(state: state, actions: PopoverActions(
             openSettings: {
-                NSApp.activate()
                 openSettings()
+                WindowFocus.focusSettings()
             },
             quit: { NSApp.terminate(nil) }
         ))

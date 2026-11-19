@@ -185,7 +185,7 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [ ] **Needs Apple Developer account:** run release.sh; test SMAppService path
 - [ ] Payment provider (Lemon Squeezy / Paddle) → webhook calls licensetool logic
 - [ ] Sparkle updates (needs hosting + EdDSA key)
-- [ ] Shortcuts (App Intents) + widgets — need the xcodebuild path
+- [x] Shortcuts (App Intents: status, set limit, charge to full, discharge, MagSafe light) + desktop widget (small/medium). App now builds with xcodebuild (`make app`); widget reads ~/Library/Application Support/Stamina/Widget/snapshot.json via a read-only sandbox exception
       (`sudo xcodebuild -runFirstLaunch` still pending)
 - [ ] Product name + website; app icon
 

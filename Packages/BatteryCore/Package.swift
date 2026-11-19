@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "ChargeControl", targets: ["ChargeControl"]),
         .executable(name: "batteryhelper", targets: ["batteryhelper"]),
         .library(name: "Licensing", targets: ["Licensing"]),
+        .library(name: "StaminaShared", targets: ["StaminaShared"]),
         .executable(name: "btdiag", targets: ["btdiag"]),
     ],
     targets: [
@@ -33,7 +34,9 @@ let package = Package(
         // Offline Ed25519 license keys, trial, Pro features.
         .target(name: "Licensing"),
         .executableTarget(name: "licensetool", dependencies: ["Licensing"]),
-        .target(name: "BatteryUI", dependencies: ["BatteryCore", "ChargeControl", "Licensing"]),
+        // Tiny, dependency-free types shared with the sandboxed widget.
+        .target(name: "StaminaShared"),
+        .target(name: "BatteryUI", dependencies: ["BatteryCore", "ChargeControl", "Licensing", "StaminaShared"]),
         // Renders every UI state to PNG — previews without Xcode.
         .executableTarget(name: "uipreview", dependencies: ["BatteryUI"]),
         .executableTarget(
@@ -42,7 +45,7 @@ let package = Package(
         ),
         .testTarget(
             name: "BatteryCoreTests",
-            dependencies: ["BatteryCore", "ChargeControl", "Licensing"]
+            dependencies: ["BatteryCore", "ChargeControl", "Licensing", "StaminaShared"]
         ),
     ]
 )

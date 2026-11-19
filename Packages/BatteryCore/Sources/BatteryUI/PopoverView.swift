@@ -27,38 +27,54 @@ public struct PopoverView: View {
         _tab = State(initialValue: tab)
     }
 
+    static let contentHeight: CGFloat = 300
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Header(state: state)
             PowerTiles(state: state)
             if let b = state.breakdown { BreakdownBar(breakdown: b) }
             TabBar(tab: $tab)
-            Group {
-                switch tab {
-                case .insights:
-                    if state.isPro {
-                        if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
-                        PredictionList(state: state)
-                        if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
-                            Text("Nothing unusual right now.").font(.callout).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        ProUpsell(count: state.insights.count, openSettings: actions.openSettings)
-                    }
-                case .apps:
-                    AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
-                    if !AwakeList.group(state.keepingAwake).isEmpty {
-                        AwakeList(assertions: state.keepingAwake)
-                    }
-                case .history:
-                    HistoryChart(points: state.history, limit: state.effectiveLimit < 100 ? state.effectiveLimit : nil)
-                }
+            // Fixed height: switching tabs or new insights must not resize the
+            // menu bar window (that's what made it jump).
+            // Scroll only when the tab doesn't fit (ImageRenderer previews can't draw ScrollView).
+            ViewThatFits(in: .vertical) {
+                tabContent
+                ScrollView { tabContent }.scrollIndicators(.never)
             }
+            .frame(height: Self.contentHeight, alignment: .top)
             Divider()
             Footer(state: state, actions: actions)
         }
         .padding(16)
         .frame(width: 340)
+    }
+}
+
+extension PopoverView {
+    var tabContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch tab {
+            case .insights:
+                if state.isPro {
+                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
+                    PredictionList(state: state)
+                    if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
+                        Text("Nothing unusual right now.").font(.callout).foregroundStyle(.secondary)
+                    }
+                } else {
+                    ProUpsell(count: state.insights.count, openSettings: actions.openSettings)
+                }
+            case .apps:
+                AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
+                if !AwakeList.group(state.keepingAwake).isEmpty {
+                    AwakeList(assertions: state.keepingAwake)
+                }
+            case .history:
+                HistoryChart(points: state.history, limit: state.effectiveLimit < 100 ? state.effectiveLimit : nil)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -483,6 +499,7 @@ struct AppList: View {
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.3), value: top.map(\.id))
     }
 }
 

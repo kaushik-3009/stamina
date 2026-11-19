@@ -3,6 +3,9 @@ import BatteryCore
 import ChargeControl
 import Foundation
 import Observation
+import Licensing
+import StaminaShared
+import WidgetKit
 
 /// Drives the UI from real hardware. Adaptive cadence keeps idle cost tiny:
 /// a 10 s tick in the background, 2 s while the popover is open (plus a live
@@ -22,6 +25,7 @@ public final class LiveModel {
             } else {
                 liveSampler = nil
                 state.liveApps = []
+                smoothedWatts = [:]
             }
             schedule()
             tick()
@@ -33,11 +37,13 @@ public final class LiveModel {
     private var timer: Timer?
     private var lastSlowRefresh = Date.distantPast
     private var lastRollUp = Date.distantPast
+    private var lastWidget: (snapshot: WidgetSnapshot, reloaded: Date)?
     /// Inputs for the live power breakdown, refreshed with the slow data.
     private var breakdownInput = InsightInput()
     private var profile: UsageProfile?
     private var profileBuilt = Date.distantPast
     private var recentAppWatts = 0.0
+    private var smoothedWatts: [String: Double] = [:]
     private var sleepStart: (time: Date, percent: Int, plugged: Bool)?
     private var observers: [NSObjectProtocol] = []
 
@@ -111,7 +117,7 @@ public final class LiveModel {
 
         if let sampler = liveSampler {
             let apps = sampler.groupByApp(sampler.next())
-            if !apps.isEmpty { s.liveApps = Self.rows(apps) }
+            if !apps.isEmpty { s.liveApps = smooth(Self.rows(apps)) }
         }
         // Breakdown must use the same instant's total, so recompute every tick.
         breakdownInput.systemWatts = s.systemWatts
@@ -123,10 +129,85 @@ public final class LiveModel {
         if wrote || popoverOpen && Date().timeIntervalSince(lastSlowRefresh) > 30 {
             refreshSlowData()
         }
+        publishWidget()
         if Date().timeIntervalSince(lastRollUp) > 3600 {
             lastRollUp = Date()
             try? recorder.store.rollUp(before: Date().addingTimeInterval(-48 * 3600))
         }
+    }
+
+    // MARK: Widget
+
+    /// Writes the widget snapshot when its content changed, and asks WidgetKit
+    /// to reload sparingly (reloads are budgeted by the system, ~40–70 a day).
+    private func publishWidget() {
+        guard var snap = Self.widgetSnapshot(state, isPro: LicenseStore().plan().isPro) else { return }
+        let now = Date()
+        snap.topApps = snap.topApps.map { app in
+            var a = app
+            a.icon = Self.exportIcon(name: app.name, bundlePath: state.liveApps.first { $0.name == app.name }?.bundlePath
+                                     ?? state.dayApps.first { $0.name == app.name }?.bundlePath)
+            return a
+        }
+        let last = lastWidget
+        if let last, last.snapshot.sameContent(as: snap), now.timeIntervalSince(last.snapshot.updated) < 600 { return }
+        try? snap.save()
+
+        let sinceReload = now.timeIntervalSince(last?.reloaded ?? .distantPast)
+        let structural = last == nil || last!.snapshot.mode != snap.mode || last!.snapshot.limit != snap.limit
+        let drift = abs((last?.snapshot.percent ?? -10) - snap.percent)
+        let reload = structural || (drift >= 2 && sinceReload > 120) || sinceReload > 15 * 60
+        if reload { WidgetCenter.shared.reloadAllTimelines() }
+        lastWidget = (snap, reload ? now : (last?.reloaded ?? now))
+    }
+
+    static func widgetSnapshot(_ s: DashboardState, isPro: Bool) -> WidgetSnapshot? {
+        guard let b = s.battery else { return nil }
+        let mode: WidgetSnapshot.Mode = switch s.mode {
+        case .charging: .charging
+        case .onBattery: .onBattery
+        case .holding: .held
+        case .full: .full
+        case .sailing: .sailing
+        }
+        let minutes: Int? = switch s.mode {
+        case .onBattery: s.timeLeft?.minutes ?? b.timeToEmpty
+        case .charging: s.timeToLimit ?? b.timeToFull
+        default: nil
+        }
+        let apps = (s.liveApps.isEmpty ? s.dayApps : s.liveApps).filter { $0.watts >= 0.05 }.prefix(5)
+        // ~15-minute buckets keep the file small and the chart smooth.
+        var buckets: [Int: WidgetSnapshot.Point] = [:]
+        for h in s.history { buckets[Int(h.time.timeIntervalSince1970 / 900)] = .init(t: h.time, p: h.percent) }
+        let history = buckets.keys.sorted().compactMap { buckets[$0] }
+        return WidgetSnapshot(updated: Date(), percent: b.percent, mode: mode, status: s.statusLine,
+                              minutesLeft: minutes, watts: s.systemWatts, limit: s.effectiveLimit,
+                              topApps: apps.map { .init(name: $0.name, watts: $0.watts) },
+                              health: b.health, cycles: b.cycleCount, temperature: b.temperature,
+                              adapterWatts: s.adapterWatts,
+                              insight: isPro ? s.insights.first(where: { $0.severity != .info })?.title : nil,
+                              history: history.isEmpty ? nil : history)
+    }
+
+    /// Saves a 64 px PNG of an app's icon where the sandboxed widget can read it.
+    static func exportIcon(name: String, bundlePath: String?) -> String? {
+        guard let bundlePath, FileManager.default.fileExists(atPath: bundlePath) else { return nil }
+        let file = name.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined() + ".png"
+        guard !file.isEmpty else { return nil }
+        let url = WidgetSnapshot.iconURL(file)
+        if FileManager.default.fileExists(atPath: url.path) { return file }
+        let icon = NSWorkspace.shared.icon(forFile: bundlePath)
+        let size = NSSize(width: 64, height: 64)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        icon.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? png.write(to: url)) != nil ? file : nil
     }
 
     private func refreshSlowData() {
@@ -233,6 +314,19 @@ public final class LiveModel {
     }
 
     /// Merges same-named entries (e.g. several `claude` CLI processes) and ranks by watts.
+    /// Exponential smoothing so the per-app list doesn't reshuffle every tick.
+    private func smooth(_ rows: [DashboardState.AppRow]) -> [DashboardState.AppRow] {
+        var next: [String: Double] = [:]
+        let out = rows.map { r -> DashboardState.AppRow in
+            var r = r
+            if let prev = smoothedWatts[r.name] { r.watts = prev * 0.6 + r.watts * 0.4 }
+            next[r.name] = r.watts
+            return r
+        }
+        smoothedWatts = next
+        return out.sorted { $0.watts > $1.watts }
+    }
+
     static func rows(_ apps: [AppUsage]) -> [DashboardState.AppRow] {
         var merged: [String: DashboardState.AppRow] = [:]
         for a in apps {

@@ -15,7 +15,7 @@ settings:
     SWIFT_VERSION: "6.0"
     ARCHS: arm64
     MACOSX_DEPLOYMENT_TARGET: "15.0"
-    # Ad-hoc signing for local dev; Developer ID + notarization in M6.
+    # Ad-hoc signing for local dev; Tools/release.sh overrides with Developer ID.
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
@@ -30,6 +30,14 @@ targets:
     dependencies:
       - package: BatteryCore
         product: BatteryUI
+      - package: BatteryCore
+        product: BatteryCore
+      - package: BatteryCore
+        product: ChargeControl
+      - package: BatteryCore
+        product: Licensing
+      - target: StaminaWidget
+        embed: true
     info:
       path: App/Info.plist
       properties:
@@ -43,3 +51,28 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.getstamina.mac
         GENERATE_INFOPLIST_FILE: NO
+
+  # Desktop / Notification Center widget (sandboxed app extension).
+  StaminaWidget:
+    type: app-extension
+    platform: macOS
+    sources: [App/Widget]
+    dependencies:
+      - package: BatteryCore
+        product: StaminaShared
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: App/Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Stamina
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.getstamina.mac.widget
+        CODE_SIGN_ENTITLEMENTS: App/Widget/StaminaWidget.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES

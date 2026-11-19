@@ -1,6 +1,5 @@
 # Terminal-only workflow — no Xcode window needed.
-#   make run        build (SwiftPM, release) and (re)launch the menu bar app
-#   make xcbuild    same app via the XcodeGen project (signing / profiling)
+#   make run        build (xcodebuild via XcodeGen: app + widget + Shortcuts) and relaunch
 #   make previews   render every UI state to previews/*.png
 #   make live       render the popover with real data from this Mac
 #   make test       unit tests
@@ -15,20 +14,19 @@ APP      := build/Stamina.app
 CONFIG   ?= Release
 JOBS     ?= 4
 
-.PHONY: release license gen app xcbuild run stop previews live test stats clean helper helper-uninstall diag
+.PHONY: release license gen app run stop previews live test stats clean helper helper-uninstall diag
 BTDIAG   := $(PKG)/.build/release/btdiag
 
 gen:
 	xcodegen generate --quiet
 
-app:
-	cd App && swift build -c release -j $(JOBS) -q
+# xcodebuild is required: App Intents metadata and the widget extension need it.
+app: gen
 	cd $(PKG) && swift build -c release -j $(JOBS) --product batteryhelper -q
-	Tools/bundle.sh App/.build/release/Stamina build 0.1.0 $(PKG)/.build/release/batteryhelper
-
-xcbuild: gen
 	xcodebuild -project Stamina.xcodeproj -scheme Stamina -configuration $(CONFIG) \
 		-derivedDataPath build/xcode -jobs $(JOBS) -quiet build
+	rm -rf $(APP) && ditto build/xcode/Build/Products/$(CONFIG)/Stamina.app $(APP)
+	Tools/embed-helper.sh $(APP) $(PKG)/.build/release/batteryhelper
 
 stop:
 	-pkill -x Stamina
