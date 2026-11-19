@@ -29,9 +29,7 @@ struct PopoverContent: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        var state = model.state
-        state.helper = helper.status
-        return PopoverView(state: state, actions: PopoverActions(
+        PopoverView(state: model.state, actions: PopoverActions(
             openSettings: {
                 NSApp.activate()
                 openSettings()
@@ -43,6 +41,7 @@ struct PopoverContent: View {
         .task {
             while !Task.isCancelled {
                 await helper.refresh()
+                model.helperStatus = helper.status
                 try? await Task.sleep(for: .seconds(5))
             }
         }

@@ -47,6 +47,33 @@ public struct AppTotal: Sendable, Equatable {
     public let joules: Double
     public let cpuSeconds: Double
     public let wakeups: Int
+    public init(app: String, joules: Double, cpuSeconds: Double, wakeups: Int) {
+        self.app = app; self.joules = joules; self.cpuSeconds = cpuSeconds; self.wakeups = wakeups
+    }
+}
+
+public struct DischargeStats: Sendable, Equatable {
+    public var watts: Double
+    public var minutes: Int
+    public init(watts: Double, minutes: Int) { self.watts = watts; self.minutes = minutes }
+}
+
+/// One sleep, recorded by the app on wake.
+public struct SleepSession: Sendable, Equatable {
+    public var start: Date
+    public var end: Date
+    public var percentStart: Int
+    public var percentEnd: Int
+    public var pluggedIn: Bool        // plugged in at either end → drain not meaningful
+    public var wakeReason: String?
+
+    public init(start: Date, end: Date, percentStart: Int, percentEnd: Int, pluggedIn: Bool, wakeReason: String?) {
+        self.start = start; self.end = end; self.percentStart = percentStart
+        self.percentEnd = percentEnd; self.pluggedIn = pluggedIn; self.wakeReason = wakeReason
+    }
+
+    public var hours: Double { end.timeIntervalSince(start) / 3600 }
+    public var percentPerHour: Double { hours > 0 ? Double(percentStart - percentEnd) / hours : 0 }
 }
 
 public enum HistoryStoreError: Error, CustomStringConvertible {
@@ -59,7 +86,7 @@ public enum HistoryStoreError: Error, CustomStringConvertible {
 public final class HistoryStore {
     private var db: OpaquePointer?
 
-    public static let schemaVersion: Int32 = 1
+    public static let schemaVersion: Int32 = 2
 
     /// Opens (or creates) the database. Pass nil for an in-memory store (tests, previews).
     public init(url: URL?) throws {
@@ -83,6 +110,22 @@ public final class HistoryStore {
     private func migrate() throws {
         let version = try scalarInt("PRAGMA user_version") ?? 0
         guard version < Self.schemaVersion else { return }
+        if version < 1 { try migrateV1() }
+        if version < 2 { try migrateV2() }
+        try exec("PRAGMA user_version = \(Self.schemaVersion)")
+    }
+
+    private func migrateV2() throws {
+        try exec("""
+        ALTER TABLE hourly ADD COLUMN battery_minutes INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE IF NOT EXISTS sleep_sessions (
+            start INTEGER PRIMARY KEY, end INTEGER NOT NULL, pct_start INTEGER NOT NULL,
+            pct_end INTEGER NOT NULL, plugged INTEGER NOT NULL, wake_reason TEXT
+        );
+        """)
+    }
+
+    private func migrateV1() throws {
         try exec("""
         CREATE TABLE IF NOT EXISTS samples (
             ts INTEGER PRIMARY KEY, percent INTEGER NOT NULL, charging INTEGER NOT NULL,
@@ -103,7 +146,6 @@ public final class HistoryStore {
             ts INTEGER NOT NULL, app TEXT NOT NULL, energy_mj INTEGER NOT NULL,
             cpu_ms INTEGER NOT NULL, wakeups INTEGER NOT NULL, PRIMARY KEY (ts, app)
         ) WITHOUT ROWID;
-        PRAGMA user_version = \(Self.schemaVersion);
         """)
     }
 
@@ -147,10 +189,11 @@ public final class HistoryStore {
         try exec("BEGIN")
         do {
             try run("""
-                INSERT OR REPLACE INTO hourly
+                INSERT OR REPLACE INTO hourly (ts, avg_percent, min_percent, max_percent, avg_system_mw,
+                       discharge_mwh, charging_minutes, minutes, max_temp_c, avg_brightness, battery_minutes)
                 SELECT ts / 3600 * 3600, AVG(percent), MIN(percent), MAX(percent), AVG(system_mw),
-                       SUM(CASE WHEN battery_mw < 0 THEN -battery_mw ELSE 0 END) / 60.0,
-                       SUM(charging), COUNT(*), MAX(temp_c), AVG(brightness)
+                       SUM(CASE WHEN battery_mw < 0 AND external = 0 THEN -battery_mw ELSE 0 END) / 60.0,
+                       SUM(charging), COUNT(*), MAX(temp_c), AVG(brightness), SUM(1 - external)
                 FROM samples WHERE ts < ? GROUP BY ts / 3600
                 """, [c])
             try run("""
@@ -208,6 +251,69 @@ public final class HistoryStore {
                      cpuSeconds: Double(sqlite3_column_int64(st, 2)) / 1000,
                      wakeups: Int(sqlite3_column_int64(st, 3)))
         }
+    }
+
+    /// Apps ranked by energy in [from, to).
+    public func topApps(from: Date, to: Date, limit: Int = 20) throws -> [AppTotal] {
+        let a = Int(from.timeIntervalSince1970), b = Int(to.timeIntervalSince1970)
+        return try query("""
+            SELECT app, SUM(energy_mj), SUM(cpu_ms), SUM(wakeups) FROM (
+              SELECT app, energy_mj, cpu_ms, wakeups FROM app_energy WHERE ts >= ? AND ts < ?
+              UNION ALL
+              SELECT app, energy_mj, cpu_ms, wakeups FROM app_hourly WHERE ts >= ? AND ts < ?
+            ) GROUP BY app ORDER BY SUM(energy_mj) DESC LIMIT ?
+            """, [a, b, a, b, limit]) { st in
+            AppTotal(app: String(cString: sqlite3_column_text(st, 0)),
+                     joules: Double(sqlite3_column_int64(st, 1)) / 1000,
+                     cpuSeconds: Double(sqlite3_column_int64(st, 2)) / 1000,
+                     wakeups: Int(sqlite3_column_int64(st, 3)))
+        }
+    }
+
+    /// Average power drawn from the battery while unplugged, in [from, to).
+    /// nil when there are fewer than `minMinutes` on battery.
+    public func dischargeWatts(from: Date, to: Date, minMinutes: Int = 30) throws -> DischargeStats? {
+        let a = Int(from.timeIntervalSince1970), b = Int(to.timeIntervalSince1970)
+        let rows = try query("""
+            SELECT SUM(mwh), SUM(mins) FROM (
+              SELECT SUM(-battery_mw) / 60.0 AS mwh, COUNT(*) AS mins FROM samples
+                WHERE ts >= ? AND ts < ? AND external = 0 AND battery_mw < 0
+              UNION ALL
+              SELECT SUM(discharge_mwh), SUM(battery_minutes) FROM hourly WHERE ts >= ? AND ts < ?
+            )
+            """, [a, b, a, b]) { st in
+            (Self.optDouble(st, 0) ?? 0, Self.optInt(st, 1) ?? 0)
+        }
+        guard let (mwh, mins) = rows.first, mins >= minMinutes, mins > 0 else { return nil }
+        return DischargeStats(watts: mwh / 1000 / (Double(mins) / 60), minutes: mins)
+    }
+
+    public func insert(_ s: SleepSession) throws {
+        try run("""
+            INSERT OR REPLACE INTO sleep_sessions (start, end, pct_start, pct_end, plugged, wake_reason)
+            VALUES (?,?,?,?,?,?)
+            """, [Int(s.start.timeIntervalSince1970), Int(s.end.timeIntervalSince1970),
+                  s.percentStart, s.percentEnd, s.pluggedIn, s.wakeReason])
+    }
+
+    public func sleepSessions(since: Date) throws -> [SleepSession] {
+        try query("""
+            SELECT start, end, pct_start, pct_end, plugged, wake_reason FROM sleep_sessions
+            WHERE end >= ? ORDER BY start
+            """, [Int(since.timeIntervalSince1970)]) { st in
+            SleepSession(start: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
+                         end: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 1))),
+                         percentStart: Int(sqlite3_column_int(st, 2)),
+                         percentEnd: Int(sqlite3_column_int(st, 3)),
+                         pluggedIn: sqlite3_column_int(st, 4) != 0,
+                         wakeReason: sqlite3_column_type(st, 5) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 5)))
+        }
+    }
+
+    /// Oldest data point in either table.
+    public func earliestTime() throws -> Date? {
+        let t = try scalarInt("SELECT MIN(t) FROM (SELECT MIN(ts) AS t FROM samples UNION ALL SELECT MIN(ts) FROM hourly)")
+        return t.map { Date(timeIntervalSince1970: Double($0)) }
     }
 
     public func hourlyCount() throws -> Int { try scalarInt("SELECT COUNT(*) FROM hourly") ?? 0 }

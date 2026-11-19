@@ -1,0 +1,242 @@
+import Foundation
+
+/// One finding to show the user, most important first.
+public struct Insight: Sendable, Equatable, Identifiable {
+    public enum Severity: Int, Sendable, Comparable {
+        case info = 0, tip = 1, warning = 2
+        public static func < (a: Severity, b: Severity) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public var id: String
+    public var severity: Severity
+    public var icon: String          // SF Symbol
+    public var title: String
+    public var detail: String
+
+    public init(id: String, severity: Severity, icon: String, title: String, detail: String) {
+        self.id = id; self.severity = severity; self.icon = icon; self.title = title; self.detail = detail
+    }
+}
+
+/// Where the power is going right now (watts).
+public struct PowerBreakdown: Sendable, Equatable {
+    public var total: Double
+    public var display: Double       // estimated from brightness
+    public var apps: Double          // measured per-process energy (CPU, plus GPU work they drive)
+    public var system: Double        // the rest: memory, SSD, radios, idle SoC, other displays
+
+    public init(total: Double, display: Double, apps: Double, system: Double) {
+        self.total = total; self.display = display; self.apps = apps; self.system = system
+    }
+}
+
+/// Everything the rules look at. Built by the app from live readings + history.
+public struct InsightInput: Sendable {
+    public struct App: Sendable, Equatable {
+        public var name: String
+        public var watts: Double
+        public init(name: String, watts: Double) { self.name = name; self.watts = watts }
+    }
+
+    public var battery: BatterySnapshot?
+    public var systemWatts: Double?
+    public var gpuWatts: Double?
+    public var brightness: Double?           // 0–1, built-in display
+    public var lidClosed: Bool = false
+    public var lowPowerMode: Bool = false
+    public var adapterCutByHelper: Bool = false
+    /// Apps' average watts over the last ~10 min (from history).
+    public var recentApps: [App] = []
+    /// Apps keeping the display/system awake (already filtered to real apps).
+    public var keepingAwake: [PowerAssertion] = []
+    /// Per-app energy today vs the average day of the previous week (joules).
+    public var todayApps: [AppTotal] = []
+    public var baselineAppsPerDay: [AppTotal] = []
+    public var todayDrain: DischargeStats?
+    public var baselineDrain: DischargeStats?
+    public var lastSleep: SleepSession?
+    public var now = Date()
+
+    public init() {}
+}
+
+public enum InsightEngine {
+    // MARK: Power model
+
+    /// Built-in display power vs brightness for a ~13–15" Apple Silicon laptop
+    /// panel: ~0.6 W at minimum, ~5 W at full. An estimate; refined per model later.
+    public static func displayWatts(brightness: Double?, lidClosed: Bool) -> Double {
+        guard let b = brightness, !lidClosed, b > 0 else { return 0 }
+        return 0.6 + 4.4 * b * b
+    }
+
+    public static func breakdown(_ i: InsightInput, liveAppWatts: Double) -> PowerBreakdown? {
+        guard let total = i.systemWatts, total > 0 else { return nil }
+        let display = min(displayWatts(brightness: i.brightness, lidClosed: i.lidClosed), total)
+        let apps = min(liveAppWatts, max(0, total - display))
+        return PowerBreakdown(total: total, display: display, apps: apps, system: max(0, total - display - apps))
+    }
+
+    /// Energy left in the battery (Wh).
+    static func remainingWh(_ b: BatterySnapshot) -> Double? {
+        guard let mAh = b.remainingCapacity, b.voltage > 0 else { return nil }
+        return Double(mAh) * Double(b.voltage) / 1_000_000
+    }
+
+    /// Extra battery time from saving `watts`, at the current total draw.
+    static func minutesGained(saving watts: Double, total: Double, battery: BatterySnapshot?) -> Int? {
+        guard let b = battery, let wh = remainingWh(b), total > watts + 0.5 else { return nil }
+        let before = wh / total, after = wh / (total - watts)
+        return Int(((after - before) * 60).rounded())
+    }
+
+    // MARK: Rules
+
+    public static func insights(_ i: InsightInput) -> [Insight] {
+        let rules: [(InsightInput) -> Insight?] = [
+            runawayApp, drainVsUsual, weakCharger, hotBattery, overnightDrain,
+            brightnessTip, displayAwake, lowPowerTip, appSpike, busyGPU,
+        ]
+        return rules.compactMap { $0(i) }.sorted { $0.severity > $1.severity }
+    }
+
+    static func onBattery(_ i: InsightInput) -> Bool {
+        (i.battery.map { !$0.externalConnected } ?? false) || i.adapterCutByHelper
+    }
+
+    static func runawayApp(_ i: InsightInput) -> Insight? {
+        guard let top = i.recentApps.max(by: { $0.watts < $1.watts }), top.watts >= 2.5 else { return nil }
+        let share = i.systemWatts.map { " — \(Int((top.watts / max($0, top.watts)) * 100))% of your Mac's power" } ?? ""
+        var detail = "Averaging \(fmtW(top.watts)) over the last 10 minutes\(share)."
+        if onBattery(i), let total = i.systemWatts,
+           let m = minutesGained(saving: top.watts, total: total, battery: i.battery), m >= 10 {
+            detail += " Quitting it would add about \(fmtMin(m))."
+        }
+        return Insight(id: "runaway-\(top.name)", severity: .warning, icon: "flame",
+                       title: "\(top.name) is using a lot of power", detail: detail)
+    }
+
+    static func drainVsUsual(_ i: InsightInput) -> Insight? {
+        guard let today = i.todayDrain, let base = i.baselineDrain, base.watts > 0.5, today.minutes >= 30 else { return nil }
+        let ratio = today.watts / base.watts
+        if ratio >= 1.3 {
+            var detail = "On battery today your Mac averages \(fmtW(today.watts)) vs \(fmtW(base.watts)) usually."
+            if let culprit = biggestIncrease(i) { detail += " Biggest change: \(culprit)." }
+            return Insight(id: "drain-high", severity: .warning, icon: "chart.line.uptrend.xyaxis",
+                           title: "Draining \(Int(((ratio - 1) * 100).rounded()))% faster than usual", detail: detail)
+        }
+        if ratio <= 0.8 {
+            return Insight(id: "drain-low", severity: .info, icon: "leaf",
+                           title: "Lighter day than usual",
+                           detail: "\(fmtW(today.watts)) on battery today vs \(fmtW(base.watts)) on a typical day.")
+        }
+        return nil
+    }
+
+    /// App whose energy today grew most over its daily average.
+    static func biggestIncrease(_ i: InsightInput) -> String? {
+        let base = Dictionary(i.baselineAppsPerDay.map { ($0.app, $0.joules) }, uniquingKeysWith: +)
+        let deltas = i.todayApps.map { ($0.app, $0.joules - (base[$0.app] ?? 0)) }
+        guard let (app, dj) = deltas.max(by: { $0.1 < $1.1 }), dj > 300 else { return nil }
+        let baseJ = base[app] ?? 0
+        return baseJ > 50 ? "\(app) (\(String(format: "%.1f", (baseJ + dj) / baseJ))× its usual energy)" : "\(app) (new today)"
+    }
+
+    static func appSpike(_ i: InsightInput) -> Insight? {
+        // Only when the overall drain insight didn't already name a culprit.
+        guard drainVsUsual(i)?.id != "drain-high" else { return nil }
+        let base = Dictionary(i.baselineAppsPerDay.map { ($0.app, $0.joules) }, uniquingKeysWith: +)
+        let spikes = i.todayApps.compactMap { t -> (String, Double)? in
+            guard let b = base[t.app], b > 100, t.joules > 600 else { return nil }
+            let r = t.joules / b
+            return r >= 2 ? (t.app, r) : nil
+        }
+        guard let (app, r) = spikes.max(by: { $0.1 < $1.1 }) else { return nil }
+        return Insight(id: "spike-\(app)", severity: .info, icon: "arrow.up.forward.app",
+                       title: "\(app) used \(String(format: "%.1f", r))× its usual energy today",
+                       detail: "Compared with its average day over the past week.")
+    }
+
+    static func weakCharger(_ i: InsightInput) -> Insight? {
+        guard let b = i.battery, b.externalConnected, !i.adapterCutByHelper else { return nil }
+        let rated = b.adapter?.watts
+        if b.batteryWatts < -1, let total = i.systemWatts {
+            return Insight(id: "charger-weak", severity: .warning, icon: "powerplug",
+                           title: "Charger can't keep up",
+                           detail: "Your Mac uses \(fmtW(total)) but \(rated.map { "the \($0) W charger" } ?? "the charger") isn't covering it, so the battery is draining while plugged in.")
+        }
+        if let r = rated, r < 30, b.isCharging {
+            return Insight(id: "charger-slow", severity: .tip, icon: "tortoise",
+                           title: "Slow charger (\(r) W)",
+                           detail: "A 30 W or stronger USB-C PD charger would charge noticeably faster.")
+        }
+        return nil
+    }
+
+    static func hotBattery(_ i: InsightInput) -> Insight? {
+        guard let t = i.battery?.temperature else { return nil }
+        if t >= 45 {
+            return Insight(id: "hot", severity: .warning, icon: "thermometer.sun",
+                           title: "Battery is hot (\(Int(t)) °C)",
+                           detail: "Heat ages batteries fastest. Unplug heavy work, give it airflow, or set a lower charge limit.")
+        }
+        if t >= 40, i.battery?.isCharging == true {
+            return Insight(id: "warm-charging", severity: .tip, icon: "thermometer.medium",
+                           title: "Charging while warm (\(Int(t)) °C)",
+                           detail: "Charging when warm adds wear. A charge limit keeps it out of the stressful top range.")
+        }
+        return nil
+    }
+
+    static func overnightDrain(_ i: InsightInput) -> Insight? {
+        guard let s = i.lastSleep, !s.pluggedIn, s.hours >= 2,
+              i.now.timeIntervalSince(s.end) < 3 * 3600 else { return nil }
+        let lost = s.percentStart - s.percentEnd
+        let rate = s.percentPerHour
+        let wake = s.wakeReason.map { " Last wake: \($0)." } ?? ""
+        if rate > 1 {
+            return Insight(id: "sleep-drain", severity: .warning, icon: "moon.zzz",
+                           title: "Lost \(lost)% while asleep",
+                           detail: "\(String(format: "%.1f", rate))%/h over \(String(format: "%.1f", s.hours)) h — healthy sleep drain is under 1%/h. Bluetooth devices, network wakes or apps holding assertions are usual causes.\(wake)")
+        }
+        return Insight(id: "sleep-ok", severity: .info, icon: "moon",
+                       title: "Slept well: \(lost)% in \(String(format: "%.0f", s.hours)) h",
+                       detail: "Sleep drain was \(String(format: "%.1f", rate))%/h.")
+    }
+
+    static func brightnessTip(_ i: InsightInput) -> Insight? {
+        guard onBattery(i), let b = i.brightness, b >= 0.75, !i.lidClosed, let total = i.systemWatts else { return nil }
+        let saving = displayWatts(brightness: b, lidClosed: false) - displayWatts(brightness: 0.5, lidClosed: false)
+        guard saving >= 1 else { return nil }
+        let gain = minutesGained(saving: saving, total: total, battery: i.battery).map { " ≈ \(fmtMin($0)) more battery" } ?? ""
+        return Insight(id: "brightness", severity: .tip, icon: "sun.max",
+                       title: "Brightness is at \(Int(b * 100))%",
+                       detail: "Dropping to 50% saves about \(fmtW(saving))\(gain).")
+    }
+
+    static func displayAwake(_ i: InsightInput) -> Insight? {
+        guard onBattery(i), let a = i.keepingAwake.first(where: \.keepsDisplayOn) else { return nil }
+        return Insight(id: "awake-\(a.processName)", severity: .tip, icon: "display",
+                       title: "\(a.processName) is keeping your screen on",
+                       detail: "\"\(a.name)\" stops the display from sleeping when you step away.")
+    }
+
+    static func lowPowerTip(_ i: InsightInput) -> Insight? {
+        guard onBattery(i), let p = i.battery?.percent, p <= 25, !i.lowPowerMode else { return nil }
+        return Insight(id: "lpm", severity: .tip, icon: "battery.25percent",
+                       title: "Turn on Low Power Mode",
+                       detail: "At \(p)%, Low Power Mode (Control Centre → Battery) can stretch what's left noticeably.")
+    }
+
+    static func busyGPU(_ i: InsightInput) -> Insight? {
+        guard let g = i.gpuWatts, g >= 2.5 else { return nil }
+        return Insight(id: "gpu", severity: .info, icon: "cpu",
+                       title: "GPU is busy (\(fmtW(g)))",
+                       detail: "Video, games, external displays or heavy web pages keep the GPU working.")
+    }
+
+    // MARK: Formatting
+
+    static func fmtW(_ w: Double) -> String { String(format: w < 10 ? "%.1f W" : "%.0f W", w) }
+    static func fmtMin(_ m: Int) -> String { m < 60 ? "\(m) min" : String(format: "%.1f h", Double(m) / 60) }
+}

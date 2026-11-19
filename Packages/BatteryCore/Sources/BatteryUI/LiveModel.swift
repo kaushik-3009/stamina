@@ -1,4 +1,6 @@
+import AppKit
 import BatteryCore
+import ChargeControl
 import Foundation
 import Observation
 
@@ -31,6 +33,16 @@ public final class LiveModel {
     private var timer: Timer?
     private var lastSlowRefresh = Date.distantPast
     private var lastRollUp = Date.distantPast
+    /// Inputs for the live power breakdown, refreshed with the slow data.
+    private var breakdownInput = InsightInput()
+    private var recentAppWatts = 0.0
+    private var sleepStart: (time: Date, percent: Int, plugged: Bool)?
+    private var observers: [NSObjectProtocol] = []
+
+    /// Updated by the app from the helper; drives the "Sailing" state and insights.
+    public var helperStatus: HelperStatus? {
+        didSet { if helperStatus != oldValue { state.helper = helperStatus } }
+    }
 
     public static let backgroundInterval: TimeInterval = 10
     public static let foregroundInterval: TimeInterval = 2
@@ -45,6 +57,35 @@ public final class LiveModel {
         tick()
         refreshSlowData()
         schedule()
+        observeSleep()
+    }
+
+    // MARK: Sleep tracking (overnight drain)
+
+    private func observeSleep() {
+        let nc = NSWorkspace.shared.notificationCenter
+        observers.append(nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.willSleep() }
+        })
+        observers.append(nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didWake() }
+        })
+    }
+
+    private func willSleep() {
+        guard let b = try? BatteryReader().snapshot() else { return }
+        sleepStart = (Date(), b.percent, b.externalConnected)
+    }
+
+    private func didWake() {
+        defer { sleepStart = nil }
+        guard let start = sleepStart, let b = try? BatteryReader().snapshot(),
+              Date().timeIntervalSince(start.time) > 300 else { return }
+        let session = SleepSession(start: start.time, end: Date(), percentStart: start.percent, percentEnd: b.percent,
+                                   pluggedIn: start.plugged || b.externalConnected,
+                                   wakeReason: SystemStateReader.read().lastWakeReason)
+        try? recorder?.store.insert(session)
+        refreshSlowData()
     }
 
     private func schedule() {
@@ -70,6 +111,10 @@ public final class LiveModel {
             let apps = sampler.groupByApp(sampler.next())
             if !apps.isEmpty { s.liveApps = Self.rows(apps) }
         }
+        // Breakdown must use the same instant's total, so recompute every tick.
+        breakdownInput.systemWatts = s.systemWatts
+        let appWatts = s.liveApps.isEmpty ? recentAppWatts : s.liveApps.reduce(0) { $0 + $1.watts }
+        s.breakdown = InsightEngine.breakdown(breakdownInput, liveAppWatts: appWatts)
         state = s
 
         // History, 24 h totals and the charge limit change slowly.
@@ -97,14 +142,55 @@ public final class LiveModel {
             let span = max(60, Date().timeIntervalSince(s.history.first?.time ?? since))
             s.dayApps = totals.map { .init(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span) }
         }
-        if popoverOpen {
-            // Only apps the user recognises; daemons hold short internal assertions.
-            s.keepingAwake = SystemStateReader.assertions().filter {
-                ProcessSampler.path(of: $0.pid).flatMap(ProcessSampler.appBundle) != nil
-            }
-            s.system = SystemStateReader.read()
+        // Only apps the user recognises; daemons hold short internal assertions.
+        s.keepingAwake = SystemStateReader.assertions().filter {
+            ProcessSampler.path(of: $0.pid).flatMap(ProcessSampler.appBundle) != nil
         }
+        s.system = SystemStateReader.read()
+        computeInsights(&s, store: store)
         state = s
+    }
+
+    // MARK: Insights
+
+    private func computeInsights(_ s: inout DashboardState, store: HistoryStore) {
+        let now = Date()
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let weekAgo = today.addingTimeInterval(-7 * 86_400)
+
+        var i = InsightInput()
+        i.now = now
+        i.battery = s.battery
+        i.systemWatts = s.systemWatts
+        i.gpuWatts = (try? store.samples(since: now.addingTimeInterval(-300)))?.last?.gpuWatts
+        i.brightness = s.system?.builtInBrightness
+        i.lidClosed = s.system?.lidClosed ?? false
+        i.lowPowerMode = s.system?.lowPowerMode ?? false
+        i.adapterCutByHelper = s.helper?.adapterCut ?? false
+        i.keepingAwake = s.keepingAwake
+
+        let window: TimeInterval = 600
+        i.recentApps = ((try? store.topApps(from: now.addingTimeInterval(-window), to: now, limit: 5)) ?? [])
+            .map { .init(name: $0.app, watts: $0.joules / window) }
+
+        i.todayApps = (try? store.topApps(from: today, to: now, limit: 15)) ?? []
+        let first = (try? store.earliestTime()) ?? now
+        let baselineDays = max(1, min(7, Int(today.timeIntervalSince(max(first, weekAgo)) / 86_400)))
+        if first < today {
+            i.baselineAppsPerDay = ((try? store.topApps(from: weekAgo, to: today, limit: 30)) ?? [])
+                .map { AppTotal(app: $0.app, joules: $0.joules / Double(baselineDays),
+                                cpuSeconds: $0.cpuSeconds / Double(baselineDays), wakeups: $0.wakeups / baselineDays) }
+            i.baselineDrain = try? store.dischargeWatts(from: weekAgo, to: today, minMinutes: 120)
+        }
+        i.todayDrain = try? store.dischargeWatts(from: today, to: now)
+        i.lastSleep = (try? store.sleepSessions(since: now.addingTimeInterval(-86_400)))?.last
+
+        s.insights = InsightEngine.insights(i)
+        breakdownInput = i
+        recentAppWatts = i.recentApps.reduce(0) { $0 + $1.watts }
+        let appWatts = s.liveApps.isEmpty ? recentAppWatts : s.liveApps.reduce(0) { $0 + $1.watts }
+        s.breakdown = InsightEngine.breakdown(i, liveAppWatts: appWatts)
     }
 
     private static var bundleCache: [String: String?] = [:]

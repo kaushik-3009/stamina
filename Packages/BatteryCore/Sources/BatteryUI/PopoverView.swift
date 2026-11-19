@@ -24,6 +24,8 @@ public struct PopoverView: View {
         VStack(alignment: .leading, spacing: 14) {
             Header(state: state)
             PowerTiles(state: state)
+            if let b = state.breakdown { BreakdownBar(breakdown: b) }
+            if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
             HistoryChart(points: state.history,
                          limit: state.helper.flatMap { $0.config.limit < 100 ? $0.config.limit : nil } ?? state.chargeLimit?.limit)
             if !state.liveApps.isEmpty || !state.dayApps.isEmpty {
@@ -168,6 +170,79 @@ struct Tile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.6)))
+    }
+}
+
+// MARK: - Breakdown
+
+struct BreakdownBar: View {
+    let breakdown: PowerBreakdown
+
+    var parts: [(String, Double, Color)] {
+        [("Display", breakdown.display, .yellow), ("Apps", breakdown.apps, .orange), ("System", breakdown.system, .gray)]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { g in
+                HStack(spacing: 2) {
+                    ForEach(parts, id: \.0) { p in
+                        if p.1 > 0 {
+                            Rectangle().fill(p.2.opacity(0.8))
+                                .frame(width: max(2, (g.size.width - 4) * p.1 / max(breakdown.total, 0.01)))
+                        }
+                    }
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 6)
+            HStack(spacing: 12) {
+                ForEach(parts, id: \.0) { p in
+                    HStack(spacing: 4) {
+                        Circle().fill(p.2.opacity(0.8)).frame(width: 6, height: 6)
+                        Text("\(p.0) \(Format.watts(p.1))").monospacedDigit()
+                    }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .help("Display is estimated from brightness; Apps is measured per-process energy; System is everything else (memory, storage, radios, idle chip).")
+    }
+}
+
+// MARK: - Insights
+
+struct InsightList: View {
+    let insights: [Insight]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle("Insights")
+            ForEach(insights) { i in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: i.icon)
+                        .foregroundStyle(color(i.severity))
+                        .frame(width: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(i.title).font(.callout.weight(.medium))
+                        Text(i.detail).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(color(i.severity).opacity(0.08)))
+            }
+        }
+    }
+
+    func color(_ s: Insight.Severity) -> Color {
+        switch s {
+        case .warning: .orange
+        case .tip: .blue
+        case .info: .green
+        }
     }
 }
 

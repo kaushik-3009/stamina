@@ -39,12 +39,15 @@ public struct DashboardState: Sendable, Equatable {
     public var error: String?
     /// Set by the app when the charge-control helper is reachable.
     public var helper: HelperStatus?
+    public var insights: [Insight] = []
+    public var breakdown: PowerBreakdown?
 
     public init(battery: BatterySnapshot? = nil, systemWatts: Double? = nil, adapterWatts: Double? = nil,
                 chargeLimit: NativeChargeLimit? = nil, liveApps: [AppRow] = [], dayApps: [AppRow] = [],
                 keepingAwake: [PowerAssertion] = [], system: SystemState? = nil,
-                history: [HistoryPoint] = [], error: String? = nil, helper: HelperStatus? = nil) {
-        self.helper = helper
+                history: [HistoryPoint] = [], error: String? = nil, helper: HelperStatus? = nil,
+                insights: [Insight] = [], breakdown: PowerBreakdown? = nil) {
+        self.helper = helper; self.insights = insights; self.breakdown = breakdown
         self.battery = battery; self.systemWatts = systemWatts; self.adapterWatts = adapterWatts
         self.chargeLimit = chargeLimit; self.liveApps = liveApps; self.dayApps = dayApps
         self.keepingAwake = keepingAwake; self.system = system; self.history = history; self.error = error

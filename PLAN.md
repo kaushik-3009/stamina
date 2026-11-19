@@ -133,11 +133,23 @@ Makefile                   run · previews · live · test · stats · xcbuild
       macOS 27; investigate setting powerd's native limit below 80
 
 ### M4 — Insights
-- [ ] Drain attribution: measured system power vs CPU/GPU/ANE/display/other
-- [ ] Per-app "% battery per hour"
-- [ ] "What's different today" vs baseline
-- [ ] Overnight drain + wake reasons
-- [ ] Alerts: runaway app, hot battery, weak charger
+- [x] `InsightEngine` (pure, 8 tests): 10 rules → ranked `Insight`s
+      (warning / tip / info) with "quit it → +X min" style estimates
+- [x] Live power breakdown: Display (brightness model, ~0.6–5 W) / Apps
+      (measured process energy) / System (remainder), recomputed every tick
+- [x] "What's different today": on-battery W today vs the past 7 days, names
+      the app with the biggest increase; per-app spikes (≥2× its usual day)
+- [x] Overnight drain: app records sleep sessions (NSWorkspace) with wake
+      reason; >1%/h flagged
+- [x] Alerts: runaway app (≥2.5 W over 10 min), hot / warm-while-charging
+      battery, charger can't keep up / slow charger, screen kept awake, high
+      brightness on battery, Low Power Mode at ≤25%, busy GPU
+- [x] Store schema v2 (migrates in place): on-battery minutes in hourly
+      rollups, `sleep_sessions`, range queries, `dischargeWatts`
+- [ ] System notifications for warnings (opt-in)
+- [ ] Per-app "% battery per hour" phrasing in the app list
+- [ ] Root processes (WindowServer, kernel_task) in Apps via the helper
+- [ ] Per-model display power curve (calibrate by sweeping brightness)
 
 ### M5 — Predictions
 - [ ] Time remaining (recent rate + learned rate for current app mix)

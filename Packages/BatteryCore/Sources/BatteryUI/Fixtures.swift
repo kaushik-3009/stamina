@@ -42,7 +42,15 @@ public enum Fixtures {
             systemWatts: 8.1, adapterWatts: nil, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
             liveApps: apps, dayApps: apps.reversed().map { var a = $0; a.watts *= 0.6; return a }.sorted { $0.watts > $1.watts },
             keepingAwake: [PowerAssertion(pid: 1, processName: "Claude", type: "NoDisplaySleepAssertion", name: "Video Wake Lock")],
-            history: history(endingAt: 62))),
+            history: history(endingAt: 62),
+            insights: [
+                Insight(id: "runaway", severity: .warning, icon: "flame", title: "Google Chrome is using a lot of power",
+                        detail: "Averaging 3.4 W over the last 10 minutes — 42% of your Mac's power. Quitting it would add about 1.2 h."),
+                Insight(id: "brightness", severity: .tip, icon: "sun.max", title: "Brightness is at 90%",
+                        detail: "Dropping to 50% saves about 2.5 W ≈ 45 min more battery."),
+                Insight(id: "sleep", severity: .info, icon: "moon", title: "Slept well: 2% in 8 h", detail: "Sleep drain was 0.3%/h."),
+            ],
+            breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3))),
         ("charging", DashboardState(
             battery: battery(percent: 47, charging: true, plugged: true, amps: 2100, ttf: 38),
             systemWatts: 9.6, adapterWatts: 36.2, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
