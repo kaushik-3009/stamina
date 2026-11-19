@@ -19,57 +19,32 @@
 
 <p align="center">
   <a href="https://stamina-mac.vercel.app"><b>Website</b></a> &nbsp;·&nbsp;
-  <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
   <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="#building">Building</a> &nbsp;·&nbsp;
   <a href="docs/LAUNCH.md">Launch checklist</a>
 </p>
 
 <p align="center">
-  <a href="https://stamina-mac.vercel.app"><img src="docs/screenshots/website-hero.jpg" width="900" alt="Stamina website hero"></a>
+  <a href="https://stamina-mac.vercel.app"><img src="docs/images/website-hero.jpg" width="900" alt="Stamina website hero"></a>
 </p>
 
 ---
 
-## Screenshots
-
-### The app
-
-<table>
-  <tr>
-    <td width="33%" align="center"><img src="docs/screenshots/app-insights.png" alt="Insights tab with one-tap fixes"></td>
-    <td width="33%" align="center"><img src="docs/screenshots/app-apps.png" alt="Apps tab with per-app energy"></td>
-    <td width="33%" align="center"><img src="docs/screenshots/app-limit.png" alt="Held at the 80% charge limit"><br><br><img src="docs/screenshots/app-charging.png" alt="Charging toward the limit"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub><b>Insights</b><br>What is draining the battery, with a fix</sub></td>
-    <td align="center"><sub><b>Apps</b><br>Energy per app in %/h and watts</sub></td>
-    <td align="center"><sub><b>Charge limit</b><br>Held at 80%, and charging toward it</sub></td>
-  </tr>
-</table>
-
-<details>
-<summary><b>Battery Report</b> (Pro): two weeks of usage in one window</summary>
-<br>
-<p align="center"><img src="docs/screenshots/app-report.png" width="640" alt="Battery Report window"></p>
-</details>
-
-### The website
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/website-limit.jpg" alt="Charge limit section"></td>
-    <td width="50%"><img src="docs/screenshots/website-features.jpg" alt="Features section"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/website-report.jpg" alt="Battery Report section"></td>
-    <td><img src="docs/screenshots/website-pricing.jpg" alt="Pricing section"></td>
-  </tr>
-</table>
-
-<sub>App screenshots are rendered from SwiftUI with <code>make previews</code>. Website shots are captured from <code>website/</code>.</sub>
-
 ## Features
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/images/app-insights.png" alt="Insights with a one-tap fix"></td>
+    <td width="33%" valign="top"><img src="docs/images/app-apps.png" alt="Energy use per app"></td>
+    <td width="33%" valign="top"><img src="docs/images/app-limit.png" alt="Held at the 80% limit"><br><br><img src="docs/images/app-charging.png" alt="Charging toward the limit"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>What is draining the battery, and the fix</sub></td>
+    <td align="center"><sub>Energy per app, in %/h and watts</sub></td>
+    <td align="center"><sub>Held at 80%, then charging back to it</sub></td>
+  </tr>
+</table>
 
 | | Free | Pro |
 |---|:---:|:---:|
@@ -87,19 +62,18 @@
 
 Everything runs locally. There is no account, and no usage data leaves the Mac.
 
+<details>
+<summary><b>The Battery Report</b>: when the battery drains, how it gets charged, and where the energy goes</summary>
+<br>
+<p align="center"><img src="docs/images/app-report.png" width="620" alt="Battery Report window"></p>
+</details>
+
 ## How it works
 
-```
-┌──────────────────────────┐   XPC (signed clients only)   ┌───────────────────────────┐
-│ Stamina.app (user)       │ ────────────────────────────▶ │ batteryhelper (root)      │
-│ SwiftUI menu bar + report│                               │ SMC charge cut (CHIE),    │
-│ sampling, insights,      │ ◀──────── status ──────────── │ MagSafe LED (ACLC),       │
-│ predictions, widgets     │                               │ pmset Low Power Mode      │
-└────────────┬─────────────┘                               └───────────────────────────┘
-             │ SQLite history (minute samples → hourly rollups)
-             ▼
-   ~/Library/Application Support/Stamina
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.png">
+  <img src="docs/images/architecture-light.png" alt="Architecture: the Stamina app reads battery and energy data, keeps history and runs analysis; a root helper applies the charge policy over XPC by writing SMC keys and Low Power Mode">
+</picture>
 
 - **Data sources:** `AppleSmartBattery` (IOKit), SMC reads, IOReport energy counters, per-process `proc_pid_rusage`, power assertions, DisplayServices brightness.
 - **Charge control:** a small root helper registered with `SMAppService` writes SMC keys. Policy order: unplugged > safety floor > calibration > heat > discharge > top-up/boost > native limit > limit/resting.
@@ -117,9 +91,9 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 | `Packages/BatteryCore/Sources/Licensing`, `licensetool` | Ed25519 license keys and the issuing tool |
 | `Packages/BatteryCore/Sources/btdiag` | Diagnostics CLI for SMC, IOReport and the helper |
 | `Packages/BatteryCore/Sources/uipreview` | Renders UI states to PNG without Xcode |
-| `Tools/` | Icon generator, helper install, embed/sign, release, Sparkle scripts |
+| `Tools/` | Icon and diagram generators, helper install, embed/sign, release, Sparkle scripts |
 | `website/` | Marketing site (static, deployed on Vercel via the root `vercel.json`) |
-| `docs/screenshots/` | Images used in this README |
+| `docs/images/` | README images and the architecture diagram (`Tools/diagram/render.sh`) |
 | `docs/LAUNCH.md` | Step-by-step release checklist |
 | `PLAN.md` | Roadmap, findings and progress |
 
@@ -149,6 +123,17 @@ make diag && Packages/BatteryCore/.build/release/btdiag helper status
 ```bash
 python3 -m http.server 8765 -d website
 ```
+
+<table>
+  <tr>
+    <td width="50%"><a href="https://stamina-mac.vercel.app"><img src="docs/images/website-limit.jpg" alt="Charge limit section"></a></td>
+    <td width="50%"><a href="https://stamina-mac.vercel.app#features"><img src="docs/images/website-features.jpg" alt="Features section"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://stamina-mac.vercel.app#report"><img src="docs/images/website-report.jpg" alt="Battery Report section"></a></td>
+    <td><a href="https://stamina-mac.vercel.app#pricing"><img src="docs/images/website-pricing.jpg" alt="Pricing section"></a></td>
+  </tr>
+</table>
 
 ## Status
 
