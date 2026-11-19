@@ -36,10 +36,14 @@ public struct PopoverView: View {
             Group {
                 switch tab {
                 case .insights:
-                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
-                    PredictionList(state: state)
-                    if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
-                        Text("Nothing unusual right now.").font(.callout).foregroundStyle(.secondary)
+                    if state.isPro {
+                        if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3))) }
+                        PredictionList(state: state)
+                        if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
+                            Text("Nothing unusual right now.").font(.callout).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        ProUpsell(count: state.insights.count, openSettings: actions.openSettings)
                     }
                 case .apps:
                     AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
@@ -247,6 +251,34 @@ struct BreakdownBar: View {
             .foregroundStyle(.secondary)
         }
         .help("Display is estimated from brightness; Apps is measured per-process energy; System is everything else (memory, storage, radios, idle chip).")
+    }
+}
+
+// MARK: - Pro upsell
+
+struct ProUpsell: View {
+    let count: Int
+    let openSettings: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "sparkles").foregroundStyle(.orange)
+                Text(count > 0 ? "\(count) insight\(count == 1 ? "" : "s") about your battery" : "Insights & predictions")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                ProBadge()
+            }
+            Text("See what's draining your battery, how long it will last, when to charge, and how your battery's health is trending.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Unlock Pro…", action: openSettings)
+                .buttonStyle(.plain)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.orange)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.orange.opacity(0.08)))
     }
 }
 
@@ -529,6 +561,9 @@ struct Footer: View {
                 Stat(icon: "thermometer.medium", text: Format.celsius(b.temperature))
             }
             Spacer()
+            if let p = state.planLabel {
+                Text(p).foregroundStyle(.secondary).lineLimit(1)
+            }
             Button(action: actions.openSettings) { Image(systemName: "gearshape").contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .help("Settings")

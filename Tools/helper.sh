@@ -5,7 +5,7 @@
 #   sudo Tools/helper.sh uninstall
 #   Tools/helper.sh log
 set -euo pipefail
-label=dev.batterytoolkit.helper
+label=app.getstamina.helper
 dest=/Library/PrivilegedHelperTools/$label
 plist=/Library/LaunchDaemons/$label.plist
 logfile=/var/log/$label.log
@@ -15,6 +15,14 @@ install)
   [[ $EUID -eq 0 ]] || { echo "run with sudo"; exit 1; }
   src=${2:?path to batteryhelper binary}
   launchctl bootout system/$label 2>/dev/null || true
+  # Remove helpers installed under earlier names.
+  for old in dev.batterytoolkit.helper app.joulie.helper; do
+    if [[ -f /Library/LaunchDaemons/$old.plist ]]; then
+      launchctl bootout system/$old 2>/dev/null || true
+      rm -f /Library/LaunchDaemons/$old.plist /Library/PrivilegedHelperTools/$old
+      echo "removed old helper $old"
+    fi
+  done
   mkdir -p /Library/PrivilegedHelperTools
   install -m 755 -o root -g wheel "$src" "$dest"
   cat > "$plist" <<EOF
@@ -42,7 +50,7 @@ uninstall)
   # bootout sends SIGTERM → the helper restores CHIE/ACLC before exiting.
   launchctl bootout system/$label 2>/dev/null || true
   rm -f "$plist" "$dest"
-  echo "helper removed (config kept in /Library/Application Support/BatteryToolkit)"
+  echo "helper removed (config kept in /Library/Application Support/Stamina)"
   ;;
 log)
   tail -n ${2:-30} $logfile

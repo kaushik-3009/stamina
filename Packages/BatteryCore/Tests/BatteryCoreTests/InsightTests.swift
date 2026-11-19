@@ -212,3 +212,50 @@ struct PredictionTests {
         #expect(try store.healthHistory().count == 1)
     }
 }
+
+import CryptoKit
+import Licensing
+
+@Suite("Licensing")
+struct LicensingTests {
+    let key = Curve25519.Signing.PrivateKey()
+    var pub: String { key.publicKey.rawRepresentation.base64EncodedString() }
+
+    @Test func issueAndVerify() throws {
+        let k = try LicenseCodec.issue(License(email: "a@b.c"), privateKey: key)
+        #expect(k.hasPrefix("STM1-"))
+        #expect(try LicenseCodec.verify(k, publicKeyBase64: pub).email == "a@b.c")
+    }
+
+    @Test func rejectsTamperingAndOtherKeys() throws {
+        let k = try LicenseCodec.issue(License(email: "a@b.c"), privateKey: key)
+        let other = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+        #expect(throws: LicenseError.badSignature) { try LicenseCodec.verify(k, publicKeyBase64: other) }
+        // Swap the payload for a different email, keep the signature.
+        let forged = try LicenseCodec.issue(License(email: "evil@x.y"), privateKey: Curve25519.Signing.PrivateKey())
+        let mixed = String(forged.split(separator: ".")[0]) + "." + String(k.split(separator: ".")[1])
+        #expect(throws: LicenseError.badSignature) { try LicenseCodec.verify(mixed, publicKeyBase64: pub) }
+        #expect(throws: LicenseError.malformed) { try LicenseCodec.verify("hello", publicKeyBase64: pub) }
+    }
+
+    @Test func trialThenFreeThenPro() throws {
+        let d = UserDefaults(suiteName: "test-\(UUID())")!
+        let file = FileManager.default.temporaryDirectory.appending(path: "trial-\(UUID())")
+        let store = LicenseStore(defaults: d, trialFile: file, publicKey: pub)
+        let t0 = Date()
+        #expect(store.plan(now: t0) == .trial(daysLeft: 14))
+        #expect(store.plan(now: t0.addingTimeInterval(13.5 * 86_400)) == .trial(daysLeft: 1))
+        #expect(store.plan(now: t0.addingTimeInterval(15 * 86_400)) == .free)
+
+        // Clearing preferences doesn't restart the trial (file remembers).
+        d.removeObject(forKey: "trialStart")
+        #expect(store.plan(now: t0.addingTimeInterval(15 * 86_400)) == .free)
+
+        try store.activate(try LicenseCodec.issue(License(email: "a@b.c"), privateKey: key))
+        #expect(store.plan(now: t0.addingTimeInterval(400 * 86_400)).isPro)
+    }
+
+    @Test func builtInPublicKeyIsReal() {
+        #expect(Data(base64Encoded: LicenseCodec.publicKeyBase64)?.count == 32)
+    }
+}

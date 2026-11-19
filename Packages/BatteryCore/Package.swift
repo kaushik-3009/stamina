@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "BatteryUI", targets: ["BatteryUI"]),
         .library(name: "ChargeControl", targets: ["ChargeControl"]),
         .executable(name: "batteryhelper", targets: ["batteryhelper"]),
+        .library(name: "Licensing", targets: ["Licensing"]),
         .executable(name: "btdiag", targets: ["btdiag"]),
     ],
     targets: [
@@ -29,7 +30,10 @@ let package = Package(
         .target(name: "ChargeControl", dependencies: ["BatteryCore"]),
         // Privileged launchd daemon (root): enforces the limit via the SMC.
         .executableTarget(name: "batteryhelper", dependencies: ["BatteryCore", "ChargeControl"]),
-        .target(name: "BatteryUI", dependencies: ["BatteryCore", "ChargeControl"]),
+        // Offline Ed25519 license keys, trial, Pro features.
+        .target(name: "Licensing"),
+        .executableTarget(name: "licensetool", dependencies: ["Licensing"]),
+        .target(name: "BatteryUI", dependencies: ["BatteryCore", "ChargeControl", "Licensing"]),
         // Renders every UI state to PNG — previews without Xcode.
         .executableTarget(name: "uipreview", dependencies: ["BatteryUI"]),
         .executableTarget(
@@ -38,7 +42,7 @@ let package = Package(
         ),
         .testTarget(
             name: "BatteryCoreTests",
-            dependencies: ["BatteryCore", "ChargeControl"]
+            dependencies: ["BatteryCore", "ChargeControl", "Licensing"]
         ),
     ]
 )

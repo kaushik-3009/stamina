@@ -8,57 +8,162 @@ import Foundation
 /// charge to `limit`, cut the adapter, drift down to `resumeAt`, charge again.
 /// When macOS's own Charge Limit is active and at or below our limit, macOS
 /// holds the battery itself (better: no cycling), so we stay out of the way.
+///
+/// Priority: unplugged → safety floor → calibration → heat → discharge →
+/// top-up schedule → limit/sailing.
 public enum ChargePolicy {
     /// Never run from the battery below this, whatever the config says.
     public static let safetyFloor = 10
+    /// Heat pause releases this many °C below the limit (hysteresis).
+    public static let heatHysteresis = 3.0
+
+    public struct Inputs: Sendable {
+        public var percent: Int
+        public var pluggedIn: Bool
+        public var adapterCut: Bool
+        public var nativeLimit: Int?
+        public var temperature: Double?
+        public var heatPaused: Bool
+        public var now: Date
+        public var calendar: Calendar
+
+        public init(percent: Int, pluggedIn: Bool, adapterCut: Bool, nativeLimit: Int? = nil,
+                    temperature: Double? = nil, heatPaused: Bool = false, now: Date = Date(),
+                    calendar: Calendar = .current) {
+            self.percent = percent; self.pluggedIn = pluggedIn; self.adapterCut = adapterCut
+            self.nativeLimit = nativeLimit; self.temperature = temperature; self.heatPaused = heatPaused
+            self.now = now; self.calendar = calendar
+        }
+    }
 
     public struct Decision: Equatable, Sendable {
         public var cutAdapter: Bool
         public var reason: String
         /// The one-shot discharge target was reached; clear it from the config.
         public var dischargeDone: Bool = false
+        /// Heat pause state to remember for the next evaluation.
+        public var heatPaused: Bool = false
+        /// New calibration state (nil inside = finished) when it changed.
+        public var calibrationChange: ChargeConfig.Calibration?? = nil
     }
 
+    /// Back-compat entry point used by the original tests and callers.
     public static func decide(percent: Int, pluggedIn: Bool, config: ChargeConfig,
                               adapterCut: Bool, nativeLimit: Int?) -> Decision {
-        guard pluggedIn else {
+        decide(config: config, Inputs(percent: percent, pluggedIn: pluggedIn, adapterCut: adapterCut,
+                                      nativeLimit: nativeLimit))
+    }
+
+    public static func decide(config raw: ChargeConfig, _ i: Inputs) -> Decision {
+        let c = raw.sanitized
+        guard i.pluggedIn else {
             return Decision(cutAdapter: false, reason: "On battery")
         }
-        if percent <= safetyFloor {
+        if i.percent <= safetyFloor {
             return Decision(cutAdapter: false, reason: "Charging — battery below \(safetyFloor)%",
-                            dischargeDone: config.dischargeTo != nil)
+                            dischargeDone: c.dischargeTo != nil)
+        }
+
+        // Calibration overrides everything else (except safety).
+        if let cal = c.calibration {
+            return calibrate(cal, i)
+        }
+
+        // Heat protection: pause charging while hot (only matters if we'd charge).
+        var heatPaused = false
+        if let h = c.heatLimit, let t = i.temperature {
+            let hot = t >= Double(h) || (i.heatPaused && t > Double(h) - heatHysteresis)
+            if hot && i.percent < effectiveLimit(c, i) {
+                return Decision(cutAdapter: true,
+                                reason: "Battery \(Int(t.rounded())) °C — charging paused until it cools to \(h - Int(heatHysteresis)) °C",
+                                heatPaused: true)
+            }
+            heatPaused = false
         }
 
         var dischargeDone = false
-        if let target = config.dischargeTo {
-            if percent > target {
-                return Decision(cutAdapter: true, reason: "Discharging to \(target)%")
+        if let target = c.dischargeTo {
+            if i.percent > target {
+                return Decision(cutAdapter: true, reason: "Discharging to \(target)%", heatPaused: heatPaused)
             }
             dischargeDone = true
         }
 
-        let c = config.sanitized
-        if c.limit >= 100 {
-            return Decision(cutAdapter: false, reason: "Charging normally", dischargeDone: dischargeDone)
+        let limit = effectiveLimit(c, i)
+        let topUpActive = limit > c.limit
+        if limit >= 100 {
+            return Decision(cutAdapter: false, reason: topUpActive ? "Topping up to 100% for your schedule" : "Charging normally",
+                            dischargeDone: dischargeDone)
         }
-        if let native = nativeLimit, native <= c.limit {
+        if let native = i.nativeLimit, native <= limit {
             return Decision(cutAdapter: false, reason: "macOS holds the battery at \(native)%",
                             dischargeDone: dischargeDone)
         }
-        if percent >= c.limit {
-            return Decision(cutAdapter: true, reason: "Limit \(c.limit)% reached — running on battery to \(c.resumeAt)%",
+        let resume = topUpActive ? limit - 1 : c.resumeAt
+        if i.percent >= limit {
+            return Decision(cutAdapter: true, reason: "Limit \(limit)% reached — running on battery to \(resume)%",
                             dischargeDone: dischargeDone)
         }
-        if adapterCut && percent > c.resumeAt {
-            return Decision(cutAdapter: true, reason: "Sailing — charging resumes at \(c.resumeAt)%",
+        if i.adapterCut && i.percent > resume {
+            return Decision(cutAdapter: true, reason: "Sailing — charging resumes at \(resume)%",
                             dischargeDone: dischargeDone)
         }
-        return Decision(cutAdapter: false, reason: "Charging to \(c.limit)%", dischargeDone: dischargeDone)
+        return Decision(cutAdapter: false,
+                        reason: topUpActive ? "Topping up to \(limit)% for your schedule" : "Charging to \(limit)%",
+                        dischargeDone: dischargeDone)
+    }
+
+    /// The limit right now, raised during a top-up window.
+    public static func effectiveLimit(_ c: ChargeConfig, _ i: Inputs) -> Int {
+        guard let t = c.topUp, let deadline = nextDeadline(t, after: i.now.addingTimeInterval(-ChargeConfig.TopUp.grace), calendar: i.calendar)
+        else { return c.limit }
+        let start = deadline.addingTimeInterval(-ChargeConfig.TopUp.lead)
+        let end = deadline.addingTimeInterval(ChargeConfig.TopUp.grace)
+        return (start...end).contains(i.now) ? max(c.limit, t.target) : c.limit
+    }
+
+    /// The first scheduled time at or after `date`.
+    public static func nextDeadline(_ t: ChargeConfig.TopUp, after date: Date, calendar: Calendar) -> Date? {
+        (0..<8).compactMap { d -> Date? in
+            guard let day = calendar.date(byAdding: .day, value: d, to: calendar.startOfDay(for: date)),
+                  t.weekdays.contains(calendar.component(.weekday, from: day)),
+                  let at = calendar.date(bySettingHour: t.hour, minute: t.minute, second: 0, of: day),
+                  at >= date else { return nil }
+            return at
+        }.first
+    }
+
+    static func calibrate(_ cal: ChargeConfig.Calibration, _ i: Inputs) -> Decision {
+        switch cal.phase {
+        case .discharging:
+            if i.percent > ChargeConfig.Calibration.dischargeTarget {
+                return Decision(cutAdapter: true, reason: "Calibrating 1/3 — discharging to \(ChargeConfig.Calibration.dischargeTarget)%")
+            }
+            return Decision(cutAdapter: false, reason: "Calibrating 2/3 — charging to 100%",
+                            calibrationChange: .some(.init(phase: .charging)))
+        case .charging:
+            if let n = i.nativeLimit, n < 100 {
+                return Decision(cutAdapter: false,
+                                reason: "Calibration waiting — turn off macOS Charge Limit (\(n)%) in System Settings → Battery")
+            }
+            if i.percent >= 100 {
+                return Decision(cutAdapter: false, reason: "Calibrating 3/3 — resting at 100% for an hour",
+                                calibrationChange: .some(.init(phase: .resting,
+                                                               restUntil: i.now.addingTimeInterval(ChargeConfig.Calibration.rest))))
+            }
+            return Decision(cutAdapter: false, reason: "Calibrating 2/3 — charging to 100%")
+        case .resting:
+            if let until = cal.restUntil, i.now >= until {
+                return Decision(cutAdapter: false, reason: "Calibration complete", calibrationChange: .some(nil))
+            }
+            return Decision(cutAdapter: false, reason: "Calibrating 3/3 — resting at 100%")
+        }
     }
 
     /// How soon to check again: faster near a threshold, slow otherwise.
     public static func nextCheck(percent: Int, config: ChargeConfig) -> TimeInterval {
         let c = config.sanitized
+        if c.calibration != nil || c.heatLimit != nil { return 30 }
         let targets = [c.limit, c.resumeAt, c.dischargeTo ?? -100, safetyFloor]
         let distance = targets.map { abs($0 - percent) }.min() ?? 100
         return distance <= 2 ? 10 : 60

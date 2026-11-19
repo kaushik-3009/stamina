@@ -40,6 +40,16 @@ func main() {
         return
     }
 
+    // Onboarding steps (plain SwiftUI, so they render).
+    let installer = HelperInstaller()
+    let lic = LicenseModel()
+    for step in 0..<4 {
+        render(OnboardingView(installer: installer, license: lic,
+                              conflicts: [ConflictingTool(name: "Battery Toolkit", advice: "Quit Battery Toolkit (by mhaeuser) and remove its helper from Login Items.")],
+                              nativeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"), step: step) {},
+               dark: false, to: out.appendingPathComponent("onboarding-\(step).png"))
+    }
+
     for (name, state) in Fixtures.all {
         for dark in [false, true] {
             render(PopoverView(state: state), dark: dark,

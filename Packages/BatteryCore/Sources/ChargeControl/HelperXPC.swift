@@ -10,15 +10,21 @@ import Foundation
 }
 
 public enum HelperConstants {
-    public static let machService = "dev.batterytoolkit.helper"
+    public static let machService = "app.getstamina.helper"
     public static let version = "0.1.0"
-    public static let configURL = URL(fileURLWithPath: "/Library/Application Support/BatteryToolkit/helper-config.json")
+    public static let configURL = URL(fileURLWithPath: "/Library/Application Support/Stamina/helper-config.json")
 
     /// Who may talk to the helper.
     /// DEV: ad-hoc signatures carry only an identifier, which anyone can copy.
-    /// RELEASE (M6): replace with `anchor apple generic and certificate leaf[subject.OU] = "<TEAMID>"`.
+    /// RELEASE (`-DRELEASE`, set by Tools/release.sh): must be signed by our
+    /// Developer ID team, which can't be forged.
+    #if RELEASE
     public static let clientRequirement =
-        #"identifier "dev.batterytoolkit.app" or identifier "dev.batterytoolkit.btdiag""#
+        #"anchor apple generic and certificate leaf[subject.OU] = ""# + ReleaseConfig.teamID + #"" and (identifier "app.getstamina.mac" or identifier "app.getstamina.btdiag")"#
+    #else
+    public static let clientRequirement =
+        #"identifier "app.getstamina.mac" or identifier "app.getstamina.btdiag""#
+    #endif
 
     public static func interface() -> NSXPCInterface {
         NSXPCInterface(with: HelperXPC.self)

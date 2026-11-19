@@ -45,6 +45,9 @@ public struct DashboardState: Sendable, Equatable {
     public var timeToLimit: Int?
     public var advice: ChargingAdvice?
     public var healthForecast: HealthForecast?
+    /// Pro or trial unlocks insights and predictions.
+    public var isPro = true
+    public var planLabel: String?
 
     /// The limit in force: ours if set, else macOS's, else 100.
     public var effectiveLimit: Int {

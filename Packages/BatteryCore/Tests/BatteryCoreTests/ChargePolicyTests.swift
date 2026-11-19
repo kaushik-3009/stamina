@@ -1,3 +1,4 @@
+import Foundation
 import ChargeControl
 import Testing
 
@@ -49,5 +50,60 @@ struct ChargePolicyTests {
         let c = ChargeConfig(limit: 1, sailRange: 500, dischargeTo: 0, led: .off).sanitized
         #expect(c.limit == 20 && c.sailRange == 20 && c.dischargeTo == 15)
         #expect(c.resumeAt >= ChargePolicy.safetyFloor + 5)
+    }
+}
+
+@Suite("ChargePolicy M6")
+struct ChargePolicyM6Tests {
+    var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+
+    func run(_ c: ChargeConfig, pct: Int, cut: Bool = false, temp: Double? = nil, heatPaused: Bool = false,
+             native: Int? = nil, now: Date = Date()) -> ChargePolicy.Decision {
+        ChargePolicy.decide(config: c, .init(percent: pct, pluggedIn: true, adapterCut: cut, nativeLimit: native,
+                                             temperature: temp, heatPaused: heatPaused, now: now, calendar: utc))
+    }
+
+    @Test func heatPausesChargingWithHysteresis() {
+        let c = ChargeConfig(limit: 80, sailRange: 5, dischargeTo: nil, led: .system, heatLimit: 40)
+        #expect(run(c, pct: 50, temp: 41).cutAdapter)
+        #expect(run(c, pct: 50, temp: 38.5, heatPaused: true).cutAdapter)     // still cooling
+        #expect(!run(c, pct: 50, temp: 36.5, heatPaused: true).cutAdapter)    // cooled
+        #expect(!run(c, pct: 50, temp: 39).cutAdapter)                        // never got hot
+        #expect(!run(c, pct: 85, temp: 45, native: 80).cutAdapter)            // not charging anyway
+    }
+
+    @Test func topUpRaisesLimitBeforeDeadline() {
+        // Wednesday 2026-11-18; weekdays Mon–Fri at 09:00 → 100%.
+        let c = ChargeConfig(limit: 60, sailRange: 5, dischargeTo: nil, led: .system,
+                             topUp: .init(weekdays: [2, 3, 4, 5, 6], hour: 9, minute: 0))
+        let at = { (h: Int) in self.utc.date(from: DateComponents(year: 2026, month: 11, day: 18, hour: h))! }
+        #expect(run(c, pct: 70, now: at(3)).cutAdapter)                // 03:00 — normal 60% limit
+        #expect(!run(c, pct: 70, now: at(7)).cutAdapter)               // 07:00 — topping up
+        #expect(run(c, pct: 70, now: at(7)).reason.contains("Topping up"))
+        #expect(run(c, pct: 70, now: at(11)).cutAdapter)               // 11:00 — window over
+        let sat = utc.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 7))!
+        #expect(run(c, pct: 70, now: sat).cutAdapter)                  // weekend: no top-up
+    }
+
+    @Test func calibrationRunsThroughPhases() {
+        var c = ChargeConfig(limit: 80, sailRange: 5, dischargeTo: nil, led: .system, calibration: .init())
+        #expect(run(c, pct: 60).cutAdapter)
+        let toCharge = run(c, pct: 15)
+        #expect(!toCharge.cutAdapter && toCharge.calibrationChange == .some(.init(phase: .charging)))
+
+        c.calibration = .init(phase: .charging)
+        #expect(run(c, pct: 60, native: 80).reason.contains("turn off macOS Charge Limit"))
+        let now = Date()
+        let toRest = run(c, pct: 100, now: now)
+        #expect(toRest.calibrationChange == .some(.init(phase: .resting, restUntil: now.addingTimeInterval(3600))))
+
+        c.calibration = .init(phase: .resting, restUntil: now)
+        #expect(run(c, pct: 100, now: now.addingTimeInterval(1)).calibrationChange == .some(nil))
+    }
+
+    @Test func oldConfigFileStillDecodes() throws {
+        let json = #"{"limit":75,"sailRange":5,"led":"off"}"#
+        let c = try JSONDecoder().decode(ChargeConfig.self, from: Data(json.utf8))
+        #expect(c.limit == 75 && c.led == .off && c.heatLimit == nil && c.topUp == nil)
     }
 }

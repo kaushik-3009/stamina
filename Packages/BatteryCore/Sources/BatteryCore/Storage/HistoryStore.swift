@@ -102,9 +102,9 @@ public final class HistoryStore {
 
     deinit { sqlite3_close_v2(db) }
 
-    /// Default location: ~/Library/Application Support/BatteryToolkit/history.sqlite
+    /// Default location: ~/Library/Application Support/Stamina/history.sqlite
     public static var defaultURL: URL {
-        URL.applicationSupportDirectory.appending(path: "BatteryToolkit/history.sqlite")
+        URL.applicationSupportDirectory.appending(path: "Stamina/history.sqlite")
     }
 
     private func migrate() throws {

@@ -1,5 +1,5 @@
 // `btdiag helper …` — drive the installed helper over XPC (no sudo needed).
-// btdiag must be signed with identifier dev.batterytoolkit.btdiag (`make diag`).
+// btdiag must be signed with identifier app.getstamina.btdiag (`make diag`).
 
 import ChargeControl
 import Foundation

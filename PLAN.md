@@ -1,4 +1,4 @@
-# Battery Toolkit — Build Plan
+# Stamina (working name was Battery Toolkit) — Build Plan
 
 A native macOS menu bar app for battery health, charge control and
 "why is my battery draining" insights. Lightweight by design:
@@ -168,11 +168,26 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [ ] Weekly profile view (heatmap) in a History window
 
 ### M6 — Product
-- [ ] Onboarding (helper approval walkthrough)
-- [ ] Heat protection, calibration, top-up schedules
-- [ ] Shortcuts (App Intents), widgets, CLI
-- [ ] Licensing (Paddle / Lemon Squeezy, offline verification), Pro gating
-- [ ] Sparkle, Developer ID signing, notarization, DMG, website
+- [x] Onboarding window (4 steps): welcome, helper install/approval status,
+      "good to know" (conflicting tools detected: AlDente, Battery Toolkit,
+      batt; macOS limit; screen dimming; sleep), open at login
+- [x] Heat protection (pause charging ≥ N °C, 3 °C hysteresis), top-up
+      schedule (weekdays + time → raise limit 3 h before, 1 h grace),
+      calibration (15% → 100% → rest 1 h; waits if macOS limit blocks 100%).
+      Policy tests; old config files still decode
+- [x] Licensing: Ed25519-signed offline keys (`BTK1-…`), `licensetool`
+      (`make license EMAIL=…`), private key at ~/.config/battery-toolkit
+      (**back it up**), 14-day trial (prefs + file), Pro gating (insights,
+      predictions, sailing range, heat, schedules, calibration, discharge, LED)
+- [x] Helper bundled in the .app for `SMAppService.daemon` + install/approval UI
+- [x] `Tools/release.sh`: team-pinned XPC requirement (`-DRELEASE`), Developer
+      ID signing, notarization, stapled DMG
+- [ ] **Needs Apple Developer account:** run release.sh; test SMAppService path
+- [ ] Payment provider (Lemon Squeezy / Paddle) → webhook calls licensetool logic
+- [ ] Sparkle updates (needs hosting + EdDSA key)
+- [ ] Shortcuts (App Intents) + widgets — need the xcodebuild path
+      (`sudo xcodebuild -runFirstLaunch` still pending)
+- [ ] Product name + website; app icon
 
 ---
 

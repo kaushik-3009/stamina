@@ -5,13 +5,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "BatteryToolkitApp",
+    name: "StaminaApp",
     platforms: [.macOS(.v15)],
     dependencies: [.package(path: "../Packages/BatteryCore")],
     targets: [
         .executableTarget(
-            name: "BatteryToolkit",
-            dependencies: [.product(name: "BatteryUI", package: "BatteryCore")],
+            name: "Stamina",
+            dependencies: [.product(name: "BatteryUI", package: "BatteryCore"), .product(name: "BatteryCore", package: "BatteryCore")],
             path: "Sources"
         ),
     ]

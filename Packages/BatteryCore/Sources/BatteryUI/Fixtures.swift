@@ -77,6 +77,14 @@ public enum Fixtures {
             helper: HelperStatus(version: "0.1.0", config: ChargeConfig(limit: 65, sailRange: 5, dischargeTo: nil, led: .system),
                                  adapterCut: true, reason: "Sailing — charging resumes at 60%", percent: 63,
                                  pluggedIn: true, lastError: nil))),
+        ("free", DashboardState(
+            battery: battery(percent: 62, charging: false, plugged: false, amps: -640, tte: 287),
+            systemWatts: 8.1, liveApps: apps, history: history(endingAt: 62),
+            insights: [Insight(id: "x", severity: .tip, icon: "sun.max", title: "x", detail: "x"),
+                       Insight(id: "y", severity: .tip, icon: "sun.max", title: "y", detail: "y")],
+            breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3)).with {
+                $0.isPro = false; $0.planLabel = "Free"
+            }),
         ("first-launch", DashboardState(
             battery: battery(percent: 100, charging: false, plugged: true, amps: 0),
             systemWatts: 5.2, adapterWatts: 5.4)),

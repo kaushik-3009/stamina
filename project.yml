@@ -1,7 +1,7 @@
 # XcodeGen spec — run `make gen`. The .xcodeproj is generated and not committed.
-name: BatteryToolkit
+name: Stamina
 options:
-  bundleIdPrefix: dev.batterytoolkit   # placeholder until the product name is final
+  bundleIdPrefix: app.getstamina
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
@@ -23,7 +23,7 @@ settings:
     DEAD_CODE_STRIPPING: YES
 
 targets:
-  BatteryToolkit:
+  Stamina:
     type: application
     platform: macOS
     sources: [App/Sources]
@@ -33,7 +33,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Battery Toolkit
+        CFBundleDisplayName: Stamina
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         LSUIElement: true                 # menu bar only, no Dock icon
@@ -41,5 +41,5 @@ targets:
         NSHumanReadableCopyright: ""
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.batterytoolkit.app
+        PRODUCT_BUNDLE_IDENTIFIER: app.getstamina.mac
         GENERATE_INFOPLIST_FILE: NO

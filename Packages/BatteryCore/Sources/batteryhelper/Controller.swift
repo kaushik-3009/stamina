@@ -21,6 +21,7 @@ final class Controller {
     private var lastSwitch = Date.distantPast
     private var switchTimes: [Date] = []
     private var pausedUntil: Date?
+    private var heatPaused = false
     static let settleTime: TimeInterval = 5
     static let maxSwitches = 3            // per flapWindow
     static let flapWindow: TimeInterval = 120
@@ -43,7 +44,8 @@ final class Controller {
     // MARK: Config
 
     static func loadConfig() -> ChargeConfig {
-        guard let data = try? Data(contentsOf: HelperConstants.configURL),
+        let legacy = ["Joulie", "BatteryToolkit"].map { URL(fileURLWithPath: "/Library/Application Support/\($0)/helper-config.json") }
+        guard let data = ([HelperConstants.configURL] + legacy).lazy.compactMap({ try? Data(contentsOf: $0) }).first,
               let c = try? JSONDecoder().decode(ChargeConfig.self, from: data) else { return .default }
         return c.sanitized
     }
@@ -94,11 +96,19 @@ final class Controller {
         }
         pausedUntil = nil
 
-        let d = ChargePolicy.decide(percent: snap.percent, pluggedIn: pluggedIn, config: config,
-                                    adapterCut: adapterCut, nativeLimit: NativeChargeLimit.current()?.limit)
+        let d = ChargePolicy.decide(config: config, .init(
+            percent: snap.percent, pluggedIn: pluggedIn, adapterCut: adapterCut,
+            nativeLimit: NativeChargeLimit.current()?.limit, temperature: smc.batteryTemperature(),
+            heatPaused: heatPaused))
+        heatPaused = d.heatPaused
         if d.dischargeDone {
             config.dischargeTo = nil
             saveConfig()
+        }
+        if let change = d.calibrationChange {
+            config.calibration = change
+            saveConfig()
+            log("calibration: \(change?.phase.rawValue ?? "done")")
         }
         setAdapter(cut: d.cutAdapter)
         reason = d.reason
