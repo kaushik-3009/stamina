@@ -24,7 +24,8 @@ public struct PopoverView: View {
         VStack(alignment: .leading, spacing: 14) {
             Header(state: state)
             PowerTiles(state: state)
-            HistoryChart(points: state.history, limit: state.chargeLimit?.limit)
+            HistoryChart(points: state.history,
+                         limit: state.helper.flatMap { $0.config.limit < 100 ? $0.config.limit : nil } ?? state.chargeLimit?.limit)
             if !state.liveApps.isEmpty || !state.dayApps.isEmpty {
                 AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange)
             }
@@ -55,11 +56,16 @@ struct Header: View {
                     .font(.callout.weight(.medium))
                     .foregroundStyle(modeColor)
             }
-            ChargeBar(percent: state.battery?.percent ?? 0, limit: state.chargeLimit?.limit, color: modeColor)
+            ChargeBar(percent: state.battery?.percent ?? 0, limit: effectiveLimit, color: modeColor)
             Text(state.statusLine)
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    var effectiveLimit: Int? {
+        if let l = state.helper?.config.limit, l < 100 { return l }
+        return state.chargeLimit?.limit
     }
 
     var modeLabel: String {
@@ -68,6 +74,7 @@ struct Header: View {
         case .onBattery: "Battery"
         case .holding: "Paused"
         case .full: "Full"
+        case .sailing: "Sailing"
         }
     }
     var modeIcon: String {
@@ -76,6 +83,7 @@ struct Header: View {
         case .onBattery: "battery.75percent"
         case .holding: "pause.circle.fill"
         case .full: "checkmark.circle.fill"
+        case .sailing: "sailboat.fill"
         }
     }
     var modeColor: Color {
@@ -84,6 +92,7 @@ struct Header: View {
         case .onBattery: (state.battery?.percent ?? 100) <= 20 ? .orange : .primary
         case .holding: .blue
         case .full: .green
+        case .sailing: .blue
         }
     }
 }

@@ -8,12 +8,14 @@ public enum SettingsKeys {
 
 public struct SettingsView: View {
     let chargeLimit: NativeChargeLimit?
+    let helper: HelperModel
     @AppStorage(SettingsKeys.menuBarStyle) private var style: MenuBarStyle = .percent
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
-    public init(chargeLimit: NativeChargeLimit?) {
+    public init(chargeLimit: NativeChargeLimit?, helper: HelperModel) {
         self.chargeLimit = chargeLimit
+        self.helper = helper
     }
 
     public var body: some View {
@@ -30,13 +32,7 @@ public struct SettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
 
-            Form {
-                LabeledContent("macOS charge limit", value: chargeLimit.map { "\($0.limit)%" } ?? "Off")
-                Text("Custom limits below 80%, sailing ranges, discharge while plugged in and MagSafe LED control arrive with the helper (next update).")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .formStyle(.grouped)
+            ChargingSettingsView(helper: helper, nativeLimit: chargeLimit)
             .tabItem { Label("Charging", systemImage: "bolt.batteryblock") }
 
             VStack(spacing: 6) {
@@ -49,7 +45,7 @@ public struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 440, height: 260)
+        .frame(width: 460, height: 400)
     }
 
     private func setLogin(_ on: Bool) {

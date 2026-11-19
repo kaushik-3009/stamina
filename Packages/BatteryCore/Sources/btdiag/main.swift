@@ -31,6 +31,13 @@ func usage() -> Never {
       test adapter [secs]  cut adapter power via CHIE, watch battery take over
       test led             cycle the MagSafe LED via ACLC
       restore adapter|led  reset CHIE / ACLC to defaults (recovery)
+
+    helper (installed daemon, over XPC):
+      helper [status]      what the helper is doing
+      helper limit N [S]   charge limit N% (sail S%, default 5)
+      helper off           no limit
+      helper discharge N   run from battery down to N% while plugged in
+      helper led system|off
     """)
     exit(2)
 }
@@ -278,6 +285,8 @@ case "record":
     } catch { fail("\(error)") }
 case "restore":
     restoreDefaults(args.dropFirst().first)
+case "helper":
+    helperCommand(args.dropFirst())
 default:
     usage()
 }

@@ -1,4 +1,5 @@
 import BatteryCore
+import ChargeControl
 import Foundation
 
 /// Sample states for snapshot previews and tests.
@@ -50,6 +51,13 @@ public enum Fixtures {
             battery: battery(percent: 80, charging: false, plugged: true, amps: 0),
             systemWatts: 7.4, adapterWatts: 7.2, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
             history: history(endingAt: 80))),
+        ("sailing", DashboardState(
+            battery: battery(percent: 63, charging: false, plugged: true, amps: -560),
+            systemWatts: 7.1, adapterWatts: 0.2, chargeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"),
+            liveApps: Array(apps.prefix(3)), history: history(endingAt: 63),
+            helper: HelperStatus(version: "0.1.0", config: ChargeConfig(limit: 65, sailRange: 5, dischargeTo: nil, led: .system),
+                                 adapterCut: true, reason: "Sailing — charging resumes at 60%", percent: 63,
+                                 pluggedIn: true, lastError: nil))),
         ("first-launch", DashboardState(
             battery: battery(percent: 100, charging: false, plugged: true, amps: 0),
             systemWatts: 5.2, adapterWatts: 5.4)),

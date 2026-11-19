@@ -97,13 +97,40 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [ ] Product name — "Battery Toolkit" clashes with mhaeuser's app; pick before launch
 
 ### M3 — Charge control (helper)
-- [ ] Helper daemon via `SMAppService`, XPC with code-signing requirement
-- [ ] Dev install script (launchd plist) until signing is set up
-- [ ] Charge limit with sailing range (e.g. stop at 80, resume at 75)
-- [ ] Hold on adapter / force discharge
-- [ ] Sleep handling (delay sleep until limit reached / set before sleep)
-- [ ] MagSafe LED control
-- [ ] Fail-safe + clean uninstall
+- [x] `ChargeControl` target: `ChargeConfig` (sanitised server-side), pure
+      `ChargePolicy.decide` state machine + 7 tests, JSON-over-XPC contract
+- [x] `batteryhelper` root daemon: NSXPCListener with per-connection
+      code-signing requirement, power-source + sleep/wake notifications,
+      adaptive re-check (10 s near a threshold, 60 s otherwise)
+- [x] Dev install: `make helper` (launchd plist, KeepAlive, log at
+      /var/log/dev.batterytoolkit.helper.log), `make helper-uninstall`
+- [x] Charge limit 20–95% with sailing range (adapter cut via `CHIE`);
+      defers to macOS's native limit when that is lower or equal
+- [x] Discharge-while-plugged-in to a target (one-shot)
+- [x] MagSafe LED: automatic / off (re-applied on plug events)
+- [x] Fail-safe: SIGTERM/INT/HUP restore `CHIE=00 ACLC=00`; unplugged or
+      ≤10% always charges; asleep with <30% headroom → adapter back on
+- [x] App: Charging settings tab, "Sailing" state in popover, `btdiag helper …`
+- [x] Verified on hardware: 75% limit at 80% → adapter cut, held steady
+      (PDTR 0.18 W, battery −500 mA), XPC rejects unsigned clients, `off` restores
+- [x] **Bug found & fixed — flapping.** With `CHIE=08`, macOS reports
+      `ExternalConnected = No` ~1 s later; the helper read that as "unplugged",
+      restored the adapter, and re-cut every second (screen dimmed/undimmed via
+      macOS's on-battery brightness). Fix: plug state while cut comes from
+      `AdapterDetails.Watts` (USB-PD contract survives the cut); 5 s settle
+      after each switch; flap guard pauses the limit 10 min after >3 switches
+      in 2 min. SMC `AC-*` keys don't reflect the cut (AC-M just cycles).
+- [ ] Verify: full sail cycle (75→70→75), sleep with adapter cut, LED-off persistence,
+      AdapterDetails on physical unplug
+- Note: while sailing the Mac *is* on battery, so macOS applies on-battery
+  display settings once per transition ("Slightly dim the display on battery").
+  Mention in onboarding.
+- Note: the helper owns `CHIE`; it will undo other tools' writes (e.g. AlDente
+  if both installed). Detect & warn in M6 onboarding.
+- [ ] `SMAppService.daemon` registration + onboarding (needs Developer ID, M6)
+- [ ] Release code-signing requirement (team ID) instead of dev identifiers
+- [ ] True "hold" below 80% (charge inhibit without draining) — no known key on
+      macOS 27; investigate setting powerd's native limit below 80
 
 ### M4 — Insights
 - [ ] Drain attribution: measured system power vs CPU/GPU/ANE/display/other

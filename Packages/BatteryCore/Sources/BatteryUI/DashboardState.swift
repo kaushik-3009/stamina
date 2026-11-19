@@ -1,4 +1,5 @@
 import BatteryCore
+import ChargeControl
 import Foundation
 
 /// Everything the menu bar and popover draw. A plain value so views are pure
@@ -36,11 +37,14 @@ public struct DashboardState: Sendable, Equatable {
     public var system: SystemState?
     public var history: [HistoryPoint] = []
     public var error: String?
+    /// Set by the app when the charge-control helper is reachable.
+    public var helper: HelperStatus?
 
     public init(battery: BatterySnapshot? = nil, systemWatts: Double? = nil, adapterWatts: Double? = nil,
                 chargeLimit: NativeChargeLimit? = nil, liveApps: [AppRow] = [], dayApps: [AppRow] = [],
                 keepingAwake: [PowerAssertion] = [], system: SystemState? = nil,
-                history: [HistoryPoint] = [], error: String? = nil) {
+                history: [HistoryPoint] = [], error: String? = nil, helper: HelperStatus? = nil) {
+        self.helper = helper
         self.battery = battery; self.systemWatts = systemWatts; self.adapterWatts = adapterWatts
         self.chargeLimit = chargeLimit; self.liveApps = liveApps; self.dayApps = dayApps
         self.keepingAwake = keepingAwake; self.system = system; self.history = history; self.error = error
@@ -48,11 +52,12 @@ public struct DashboardState: Sendable, Equatable {
 
     // MARK: Derived text
 
-    public enum PowerMode: Equatable { case charging, onBattery, holding, full }
+    public enum PowerMode: Equatable { case charging, onBattery, holding, full, sailing }
 
     public var mode: PowerMode {
         guard let b = battery else { return .onBattery }
         if !b.externalConnected { return .onBattery }
+        if helper?.adapterCut == true { return .sailing }
         if b.isCharging { return .charging }
         if b.isFullyCharged || b.percent >= 100 { return .full }
         return .holding
@@ -61,15 +66,18 @@ public struct DashboardState: Sendable, Equatable {
     /// One-line status under the big percentage.
     public var statusLine: String {
         guard let b = battery else { return error ?? "Reading battery…" }
+        let limit = helper.flatMap { $0.config.limit < 100 ? $0.config.limit : nil } ?? chargeLimit?.limit
         switch mode {
+        case .sailing:
+            return "Plugged in · \(helper?.reason ?? "running on battery")"
         case .charging:
-            let eta = b.timeToFull.map { " · \(Format.minutes($0)) to \(chargeLimit?.limit ?? 100)%" } ?? ""
+            let eta = b.timeToFull.map { " · \(Format.minutes($0)) to \(limit ?? 100)%" } ?? ""
             return "Charging\(eta)"
         case .onBattery:
             if let m = b.timeToEmpty { return "On battery · \(Format.minutes(m)) left" }
             return "On battery · estimating…"
         case .holding:
-            if let lim = chargeLimit, b.percent >= lim.limit - 1 { return "Plugged in · held at \(lim.limit)% limit" }
+            if let lim = limit, b.percent >= lim - 1 { return "Plugged in · held at \(lim)% limit" }
             return "Plugged in · not charging"
         case .full:
             return "Plugged in · fully charged"

@@ -7,6 +7,8 @@ let package = Package(
     products: [
         .library(name: "BatteryCore", targets: ["BatteryCore"]),
         .library(name: "BatteryUI", targets: ["BatteryUI"]),
+        .library(name: "ChargeControl", targets: ["ChargeControl"]),
+        .executable(name: "batteryhelper", targets: ["batteryhelper"]),
         .executable(name: "btdiag", targets: ["btdiag"]),
     ],
     targets: [
@@ -23,16 +25,20 @@ let package = Package(
             linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("CoreGraphics")]
         ),
         // SwiftUI views + live model. Views are pure functions of DashboardState.
-        .target(name: "BatteryUI", dependencies: ["BatteryCore"]),
+        // Charge-limit policy + helper XPC contract, shared by app and helper.
+        .target(name: "ChargeControl", dependencies: ["BatteryCore"]),
+        // Privileged launchd daemon (root): enforces the limit via the SMC.
+        .executableTarget(name: "batteryhelper", dependencies: ["BatteryCore", "ChargeControl"]),
+        .target(name: "BatteryUI", dependencies: ["BatteryCore", "ChargeControl"]),
         // Renders every UI state to PNG — previews without Xcode.
         .executableTarget(name: "uipreview", dependencies: ["BatteryUI"]),
         .executableTarget(
             name: "btdiag",
-            dependencies: ["BatteryCore"]
+            dependencies: ["BatteryCore", "ChargeControl"]
         ),
         .testTarget(
             name: "BatteryCoreTests",
-            dependencies: ["BatteryCore"]
+            dependencies: ["BatteryCore", "ChargeControl"]
         ),
     ]
 )

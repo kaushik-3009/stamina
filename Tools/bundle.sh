@@ -29,5 +29,5 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-codesign --force --sign - --options runtime "$app" >/dev/null
+codesign --force --sign - --identifier dev.batterytoolkit.app --options runtime "$app" >/dev/null
 echo "$app"

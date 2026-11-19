@@ -40,13 +40,21 @@ func testAdapter(seconds: Int) {
     guard snap.externalConnected else { fail("plug in the charger first") }
 
     print("CHIE original = \(original.hex). Cutting adapter power for \(seconds) s (Ctrl-C restores).")
-    print("sec  CHIE  system W  adapter W  battery mA")
+    // Plug-detection candidates: which still say "plugged in" while CHIE cuts the adapter?
+    let plugKeys: [SMCKey] = ["AC-W", "AC-I", "AC-N", "AC-S", "ACAP", "AC-C", "AC-M"]
+    print("sec  CHIE  system W  adapter W  battery mA  ExtConn Raw AdW  " + plugKeys.map { "\($0)" }.joined(separator: " "))
 
     func row(_ label: String) {
         let p = LivePower(smc)
         let chie = smc.readIfPresent("CHIE")?.hex ?? "??"
+        let raw = (try? BatteryReader().rawProperties()) ?? [:]
+        let ext = (raw["ExternalConnected"] as? Bool).map { $0 ? "Y" : "n" } ?? "?"
+        let rawExt = (raw["AppleRawExternalConnected"] as? Bool).map { $0 ? "Y" : "n" } ?? "?"
+        let adw = ((raw["AdapterDetails"] as? [String: Any])?["Watts"] as? Int).map(String.init) ?? "-"
+        let keys = plugKeys.map { smc.readIfPresent($0)?.hex ?? "--" }.joined(separator: " ")
         print("\(pad(label, 3))  \(pad(chie, 4))  \(pad(fmt(p.systemW, 2), 8))  "
-            + "\(pad(fmt(p.adapterW, 2), 9))  \(pad(fmt(p.batteryMA, 0), 10))")
+            + "\(pad(fmt(p.adapterW, 2), 9))  \(pad(fmt(p.batteryMA, 0), 10))  "
+            + "\(pad(ext, 7)) \(pad(rawExt, 3)) \(pad(adw, 3))  \(keys)")
     }
 
     row("pre")

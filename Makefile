@@ -5,13 +5,16 @@
 #   make live       render the popover with real data from this Mac
 #   make test       unit tests
 #   make stats      RAM / CPU of the running app
+#   make helper     build + install the privileged helper (sudo)
+#   make diag       build btdiag signed so it may talk to the helper
 
 PKG      := Packages/BatteryCore
 APP      := build/BatteryToolkit.app
 CONFIG   ?= Release
 JOBS     ?= 4
 
-.PHONY: gen app xcbuild run stop previews live test stats clean
+.PHONY: gen app xcbuild run stop previews live test stats clean helper helper-uninstall diag
+BTDIAG   := $(PKG)/.build/release/btdiag
 
 gen:
 	xcodegen generate --quiet
@@ -48,3 +51,16 @@ stats:
 
 clean:
 	rm -rf build BatteryToolkit.xcodeproj
+
+helper:
+	cd $(PKG) && swift build -c release -j $(JOBS) --product batteryhelper -q
+	codesign --force --sign - --identifier dev.batterytoolkit.helper --options runtime $(PKG)/.build/release/batteryhelper
+	sudo Tools/helper.sh install $(PKG)/.build/release/batteryhelper
+
+helper-uninstall:
+	sudo Tools/helper.sh uninstall
+
+diag:
+	cd $(PKG) && swift build -c release -j $(JOBS) --product btdiag -q
+	codesign --force --sign - --identifier dev.batterytoolkit.btdiag $(BTDIAG)
+	@echo $(BTDIAG)
