@@ -199,9 +199,14 @@ final class Controller {
     }
 
     /// Is a charger physically attached even though CHIE has it switched off?
-    /// Uses the negotiated USB-PD adapter details, which describe the cable,
-    /// not the power flow. (Refine with SMC AC-* keys once measured.)
+    /// SMC AC-W reads 0xFF the moment the cable is pulled and a small port
+    /// number while one is attached, even with CHIE cutting power (measured on
+    /// an M2 with MagSafe, 2026-11-22). The USB-PD adapter details lag by a
+    /// second or so, so they are only the fallback when AC-W is unreadable.
     static func adapterPresent(snap: BatterySnapshot, smc: SMC) -> Bool {
+        if let acw = smc.readIfPresent("AC-W")?.bytes.first {
+            return acw != 0xFF
+        }
         if let w = snap.adapter?.watts, w > 0 { return true }
         return false
     }
