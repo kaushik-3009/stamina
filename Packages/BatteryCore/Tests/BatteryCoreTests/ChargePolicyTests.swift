@@ -1,4 +1,5 @@
 import Foundation
+import BatteryCore
 import ChargeControl
 import Testing
 
@@ -69,7 +70,7 @@ struct ChargePolicyM6Tests {
         #expect(run(c, pct: 50, temp: 38.5, heatPaused: true).cutAdapter)     // still cooling
         #expect(!run(c, pct: 50, temp: 36.5, heatPaused: true).cutAdapter)    // cooled
         #expect(!run(c, pct: 50, temp: 39).cutAdapter)                        // never got hot
-        #expect(!run(c, pct: 85, temp: 45, native: 80).cutAdapter)            // not charging anyway
+        #expect(!run(c, pct: 81, temp: 45, native: 80).cutAdapter)            // held by macOS, not charging
     }
 
     @Test func topUpRaisesLimitBeforeDeadline() {
@@ -119,5 +120,53 @@ struct ChargePolicyM6Tests {
         let json = #"{"limit":75,"sailRange":5,"led":"off"}"#
         let c = try JSONDecoder().decode(ChargeConfig.self, from: Data(json.utf8))
         #expect(c.limit == 75 && c.led == .off && c.heatLimit == nil && c.topUp == nil)
+    }
+}
+
+@Suite("macOS Charge Limit hold")
+struct AppleLimitHoldTests {
+    func cfg(_ limit: Int, hold: Int?) -> ChargeConfig {
+        var c = ChargeConfig.default; c.limit = limit; c.nativeHold = hold; return c
+    }
+
+    @Test func snapsAndManages() {
+        var c = ChargeConfig.default; c.limit = 87
+        AppleLimitSync.prepare(&c)
+        #expect(c.limit == 85 && c.nativeHold == 85)
+        c.limit = 70; AppleLimitSync.prepare(&c)
+        #expect(c.nativeHold == nil)
+        c.limit = 100; AppleLimitSync.prepare(&c)
+        #expect(c.nativeHold == nil)
+    }
+
+    @Test func helperStopsCuttingWhenMacOSHolds() {
+        // Cut (macOS policy invisible) at 78% with a managed 80% hold: hand back to macOS.
+        let d = ChargePolicy.decide(config: cfg(80, hold: 80), .init(percent: 78, pluggedIn: true, adapterCut: true))
+        #expect(!d.cutAdapter)
+        // Connected and macOS reports its policy: no cut, no cycling.
+        #expect(!ChargePolicy.decide(config: cfg(80, hold: 80), .init(percent: 80, pluggedIn: true, adapterCut: false, nativeLimit: 80)).cutAdapter)
+        // Clearly above the limit: run down to it first (a point over is normal at a hold).
+        #expect(!ChargePolicy.decide(config: cfg(80, hold: 80), .init(percent: 81, pluggedIn: true, adapterCut: false, nativeLimit: 80)).cutAdapter)
+        #expect(ChargePolicy.decide(config: cfg(80, hold: 80), .init(percent: 90, pluggedIn: true, adapterCut: false, nativeLimit: 80)).cutAdapter)
+        // Without a hold, the old sailing behaviour stays.
+        #expect(ChargePolicy.decide(config: cfg(80, hold: nil), .init(percent: 78, pluggedIn: true, adapterCut: true)).cutAdapter)
+    }
+
+    @Test func desiredStepsAsideForBoost() {
+        var c = cfg(80, hold: 80)
+        #expect(AppleLimitSync.desired(c, wasManaged: true) == .hold(80))
+        c.boost = .init(target: 100, until: Date().addingTimeInterval(3600))
+        #expect(AppleLimitSync.desired(c, wasManaged: true) == .release)
+        c.boost = nil; c.calibration = .init()
+        #expect(AppleLimitSync.desired(c, wasManaged: true) == .release)
+        #expect(AppleLimitSync.desired(cfg(100, hold: nil), wasManaged: true) == .release)
+        #expect(AppleLimitSync.desired(cfg(100, hold: nil), wasManaged: false) == .leave)
+    }
+
+    @Test func stepTable() {
+        #expect(AppleChargeLimit.step(for: 79) == nil)
+        #expect(AppleChargeLimit.step(for: 80) == 80)
+        #expect(AppleChargeLimit.step(for: 99) == 95)
+        #expect(AppleChargeLimit.step(for: 100) == nil)
     }
 }

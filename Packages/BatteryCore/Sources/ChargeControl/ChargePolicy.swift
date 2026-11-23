@@ -96,8 +96,17 @@ public enum ChargePolicy {
             return Decision(cutAdapter: false, reason: topUpActive ? "Charging to 100% for \(why)" : "Charging normally",
                             dischargeDone: dischargeDone)
         }
-        if let native = i.nativeLimit, native <= limit {
-            return Decision(cutAdapter: false, reason: "macOS holds the battery at \(native)%",
+        // macOS's own limit holds the battery on the charger. While we cut the
+        // charger macOS sees "on battery" and its policy disappears, so trust the
+        // limit Stamina turned on (nativeHold) then.
+        let native = i.nativeLimit ?? (i.adapterCut ? c.nativeHold : nil)
+        if let native, native <= limit {
+            // A point or two over is normal at a hold; only drain when clearly above.
+            if i.percent > limit + 2 || (i.adapterCut && i.percent > limit) {
+                return Decision(cutAdapter: true, reason: "Running on battery down to \(limit)%, then holding there",
+                                dischargeDone: dischargeDone)
+            }
+            return Decision(cutAdapter: false, reason: "Held at \(native)% on the charger. The battery is resting",
                             dischargeDone: dischargeDone)
         }
         let resume = topUpActive ? limit - 1 : c.resumeAt

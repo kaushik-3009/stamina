@@ -31,7 +31,9 @@ enum ChargeControlBridge {
         do { status = try await client.status() } catch { throw StaminaIntentError.helperMissing }
         var config = status.config
         change(&config)
+        AppleLimitSync.willApply(&config, old: status.config)
         do { try await client.apply(config) } catch { throw StaminaIntentError.helper("\(error)") }
+        AppleLimitSync.didApply(config, old: status.config)
         return (try? await client.status()) ?? status
     }
 

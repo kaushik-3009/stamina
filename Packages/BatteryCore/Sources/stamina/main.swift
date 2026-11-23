@@ -71,9 +71,12 @@ func helperLines(_ s: HelperStatus) -> [String] {
 func change(_ f: @escaping @Sendable (inout ChargeConfig) -> Void) -> Never {
     run {
         let client = HelperClient()
-        var c = try await client.status().config
+        let old = try await client.status().config
+        var c = old
         f(&c)
+        AppleLimitSync.willApply(&c, old: old)
         try await client.apply(c)
+        AppleLimitSync.didApply(c, old: old)
         try await Task.sleep(for: .milliseconds(400))
         helperLines(try await client.status()).forEach { print($0) }
     }

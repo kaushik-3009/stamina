@@ -61,12 +61,24 @@ struct ChargingSettingsView: View {
                         if !e { set { $0.limit = Int(draftLimit) } }
                     }
                 }
+                if let hold = c.nativeHold, hold == c.limit {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Holds at \(hold)% on the charger")
+                            Text("The battery rests while your Mac runs from the charger, using macOS's own Charge Limit.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: { Image(systemName: "powerplug.fill").foregroundStyle(.green) }
+                } else {
                 HStack {
                     Stepper("Resume charging at \(c.resumeAt)%", value: Binding(
                         get: { c.sailRange }, set: { v in set { $0.sailRange = v } }),
                         in: ChargeConfig.sailRangeRange)
                     .disabled(!isPro)
                     if !isPro { ProBadge() }
+                }
+                Text("Below 80% macOS can't hold the battery, so Stamina runs on battery down to \(c.resumeAt)% and charges back up.")
+                    .font(.caption).foregroundStyle(.secondary)
                 }
             }
         } footer: {
@@ -168,7 +180,7 @@ struct ChargingSettingsView: View {
             }
         }
 
-        if let n = nativeLimit {
+        if let n = nativeLimit, c.nativeHold == nil {
             Section {
                 Text("macOS Charge Limit is set to \(n.limit)% (System Settings → Battery). macOS holds the battery there itself; this app only acts when your limit is lower. Top-ups and calibration above \(n.limit)% need it turned off.")
                     .font(.callout).foregroundStyle(.secondary)

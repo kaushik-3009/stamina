@@ -176,6 +176,9 @@ struct Header: View {
             Text(state.statusLine)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            if let limit = state.heldOnCharger {
+                HoldNote(limit: limit)
+            }
         }
     }
 
@@ -188,28 +191,54 @@ struct Header: View {
         switch state.mode {
         case .charging: "Charging"
         case .onBattery: "Battery"
-        case .holding: "Paused"
+        case .holding: state.heldOnCharger != nil ? "On charger" : "Not charging"
         case .full: "Full"
-        case .sailing: "Resting"
+        case .sailing: "Using battery"
         }
     }
     var modeIcon: String {
         switch state.mode {
         case .charging: "bolt.fill"
         case .onBattery: "battery.75percent"
-        case .holding: "pause.circle.fill"
+        case .holding: "powerplug.fill"
         case .full: "checkmark.circle.fill"
-        case .sailing: "sailboat.fill"
+        case .sailing: "arrow.down.circle.fill"
         }
     }
     var modeColor: Color {
         switch state.mode {
         case .charging: .green
         case .onBattery: (state.battery?.percent ?? 100) <= 10 ? .red : (state.battery?.percent ?? 100) <= 20 ? .orange : .primary
-        case .holding: .blue
+        case .holding: .teal
         case .full: .green
         case .sailing: .blue
         }
+    }
+}
+
+/// Says plainly what holding at the limit means, since "not charging" alone
+/// reads like something is wrong.
+struct HoldNote: View {
+    let limit: Int
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "powerplug.fill")
+                .font(.callout)
+                .foregroundStyle(.teal)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your Mac is running on the charger")
+                    .font(.callout.weight(.medium))
+                Text("The battery stays at \(limit)%. It isn't charging or draining, so it wears slower. Unplug any time and it's ready.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.teal.opacity(0.12)))
     }
 }
 
@@ -253,13 +282,13 @@ struct PowerTiles: View {
 
     var batteryValue: String {
         guard let w = state.battery?.batteryWatts else { return "—" }
-        if abs(w) < 0.05 { return "Idle" }
+        if abs(w) < 0.05 { return state.isPluggedIn ? "Resting" : "Idle" }
         return (w > 0 ? "+" : "−") + Format.watts(w)
     }
 
     var chargerValue: String {
         guard state.isPluggedIn else { return "—" }
-        if state.helper?.adapterCut == true { return "Paused" }
+        if state.helper?.adapterCut == true { return "Off for now" }
         let now = Format.watts(state.adapterWatts)
         if let rated = state.battery?.adapter?.watts, let w = state.adapterWatts {
             return String(format: "%.1f / %d W", w, rated)
@@ -510,7 +539,8 @@ struct HistoryChart: View {
                 }
                 .chartYScale(domain: 0...100)
                 .chartYAxis { AxisMarks(values: [0, 50, 100]) { AxisGridLine(); AxisValueLabel() } }
-                .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 6)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
+                .chartXScale(domain: Format.dayDomain(points.map(\.time)))
+            .chartXAxis { AxisMarks(values: Format.hourTicks(Format.dayDomain(points.map(\.time)), every: 6)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
                 .frame(height: 90)
             }
         }

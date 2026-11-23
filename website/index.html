@@ -50,8 +50,10 @@
   "mainEntity": [
     { "@type": "Question", "name": "Why does Stamina ask for an administrator password once?",
       "acceptedAnswer": { "@type": "Answer", "text": "Pausing charging means writing a setting to the Mac's power controller, which only the system can do. Stamina installs a small signed helper for that one job, and it only accepts requests from Stamina itself." } },
+    { "@type": "Question", "name": "Does the battery keep draining and recharging while plugged in?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. At a limit of 80, 85, 90 or 95%, your Mac runs straight from the charger and the battery stays at the limit. It doesn't cycle down and back up." } },
     { "@type": "Question", "name": "Does Stamina work with macOS's own 80% charge limit?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Stamina shows the built-in limit and works alongside it. Top-ups, schedules and insights all still work." } },
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Stamina uses it to hold the battery still on the charger, and sets it for you, so there's nothing to change in System Settings." } },
     { "@type": "Question", "name": "Which Macs does Stamina support?",
       "acceptedAnswer": { "@type": "Answer", "text": "MacBooks with Apple silicon (M1 and later) on macOS 15 or newer." } },
     { "@type": "Question", "name": "What data leaves my Mac?",
@@ -350,7 +352,7 @@
     <div class="halo"></div>
     <div class="tilt" id="tilt">
       <img class="shot" width="680" height="1686" fetchpriority="high" src="img/popover-dark.png" alt="Stamina menu bar window: 62% battery, power use and insights">
-      <div class="chip a"><i>🔋</i>Limit 80% <small>resting, resumes at 75%</small></div>
+      <div class="chip a"><i>🔌</i>Held at 80% <small>running on the charger</small></div>
       <div class="chip b"><i>⚡</i>Chrome: 5%/h <small>quitting adds ~1.2 h</small></div>
       <div class="chip c"><i>🌙</i>Slept well <small>2% in 8 h</small></div>
     </div>
@@ -359,7 +361,7 @@
 
 <div class="marquee">
   <div class="track" id="track">
-    <span>Charge limit</span><span>Per-app energy</span><span>Heat protection</span><span>Time-left predictions</span><span>Overnight drain</span>
+    <span>Charge limit</span><span>Runs on the charger</span><span>Per-app energy</span><span>Heat protection</span><span>Time-left predictions</span><span>Overnight drain</span>
     <span>MagSafe light</span><span>Low Power Mode automation</span><span>Calibration</span><span>Shortcuts</span><span>Widgets</span>
     <span>Charger check</span><span>Health forecast</span><span>Battery Report</span><span>One-tap top-up</span>
     <span>Today vs usual</span><span>Keyboard light</span><span>Calendar top-ups</span><span>Terminal command</span>
@@ -371,11 +373,11 @@
     <div class="rv">
       <div class="kicker">Charge limit</div>
       <h2>Stop charging at 80%.</h2>
-      <p class="sub">Batteries wear fastest when they sit full and warm. Stamina holds your Mac at the limit and runs it from the charger. Before a long day, one tap charges it to 100%.</p>
+      <p class="sub">Batteries wear fastest when they sit full and warm. Once your Mac reaches the limit, it runs straight from the charger and the battery stays put. No slow drain, no recharging back up. Before a long day, one tap charges it to 100%.</p>
       <ol class="steps" id="steps">
         <li data-s="0"><span class="n">1</span><div><h4>Charges to your limit</h4><p>Normal charging, up to the level you pick.</p></div></li>
-        <li data-s="1"><span class="n">2</span><div><h4>Rests on the charger</h4><p>Your Mac runs from the adapter while the battery drifts down slightly.</p></div></li>
-        <li data-s="2"><span class="n">3</span><div><h4>Tops back up</h4><p>A few percent below the limit, charging starts again.</p></div></li>
+        <li data-s="1"><span class="n">2</span><div><h4>Runs on the charger</h4><p>Your Mac takes its power from the adapter. The battery sits at the limit, neither charging nor draining.</p></div></li>
+        <li data-s="2"><span class="n">3</span><div><h4>Unplug and go</h4><p>The battery is still at your limit, ready when you leave the desk.</p></div></li>
       </ol>
     </div>
     <div class="rv">
@@ -387,6 +389,7 @@
       <div class="slider">
         <label><span>Your limit</span><span id="limval">80%</span></label>
         <input type="range" id="lim" min="50" max="100" step="5" value="80" aria-label="Charge limit">
+        <p id="limnote" style="margin:14px 0 0;font-size:14px;color:var(--muted)"></p>
       </div>
     </div>
   </div>
@@ -495,7 +498,7 @@
         <h3>Free</h3>
         <div class="price">$0</div>
         <div class="per">forever</div>
-        <ul><li>Charge limit</li><li>Live power, health and cycle count</li><li>Top apps by energy</li><li>Watts or % in the menu bar</li><li>Low Power Mode automation</li><li>Low-battery alerts</li></ul>
+        <ul><li>Charge limit, held on the charger</li><li>Live power, health and cycle count</li><li>Top apps by energy</li><li>Watts or % in the menu bar</li><li>Low Power Mode automation</li><li>Low-battery alerts</li></ul>
         <a class="btn ghost" href="/download">Download</a>
       </div>
       <div class="plan pro rv">
@@ -515,8 +518,10 @@
     <h2 class="center rv" style="margin-bottom:30px">Questions</h2>
     <details class="rv"><summary>Why does it ask for an administrator password once?</summary>
       <p>Pausing charging means writing a setting to the Mac’s power controller, which only the system can do. Stamina installs a small signed helper for that one job, and it only accepts requests from Stamina itself.</p></details>
+    <details class="rv"><summary>Does the battery keep draining and recharging while plugged in?</summary>
+      <p>No. At a limit of 80, 85, 90 or 95%, your Mac runs straight from the charger and the battery stays at the limit. It doesn’t slide down to 75% and charge back up. Lower limits rest a few points under the limit and top up, because macOS can’t hold the battery still below 80%.</p></details>
     <details class="rv"><summary>Does it work with macOS’s own 80% limit?</summary>
-      <p>Yes. If you already use the built-in charge limit, Stamina shows it and works alongside it. Top-ups, schedules and insights all still work.</p></details>
+      <p>Yes. Stamina uses macOS’s own charge limit to hold the battery still, and sets it for you, so there’s nothing to change in System Settings. Top-ups and schedules lift it when they run and put it back afterwards.</p></details>
     <details class="rv"><summary>macOS says it can't check the app. Is it safe?</summary>
       <p>Stamina is in beta and isn't notarized by Apple yet, so the first launch needs one extra click: open System Settings, go to Privacy &amp; Security and click Open Anyway. The <a href="/download" style="color:var(--accent)">download page</a> walks you through it. Notarized builds come with the 1.0 release.</p></details>
     <details class="rv"><summary>Which Macs are supported?</summary>
@@ -629,22 +634,29 @@
     split[2].style.flexBasis = (Math.max(0, w - d - a) / w * 100) + '%';
   }, 1800);
 
-  // Charge-limit demo: charge → rest → top up, looping
+  // Charge-limit demo: charge → hold on the charger → unplug, looping.
+  // Below 80% macOS can't hold the battery still, so it rests and tops up instead.
   const fill = document.getElementById('fill'), marker = document.getElementById('marker'), pct = document.getElementById('pct'),
         state = document.getElementById('state'), lim = document.getElementById('lim'), limval = document.getElementById('limval'),
-        steps = document.querySelectorAll('#steps li');
-  let level = 62, phase = 0, limit = 80;
+        steps = document.querySelectorAll('#steps li'), limnote = document.getElementById('limnote');
+  let level = 62, phase = 0, limit = 80, held = 0;
   const setLimit = v => { limit = +v; limval.textContent = v + '%'; marker.style.left = v + '%'; marker.dataset.l = v + '%';
-                          if (level > limit) { level = limit; phase = 1; } };
+                          limnote.textContent = limit >= 100 ? 'No limit: charges to full.'
+                            : limit >= 80 ? 'Held still on the charger at ' + limit + '%.'
+                            : 'Below 80%, the battery rests a few points under the limit, then tops up.';
+                          if (level > limit) { level = limit; phase = 1; held = 0; } };
   lim.addEventListener('input', e => setLimit(e.target.value)); setLimit(80);
   const tick = () => {
-    if (phase === 0) { level += .5; if (level >= limit) { level = limit; phase = 1; } }
-    else if (phase === 1) { level -= .12; if (level <= limit - 5) phase = 2; }
-    else { level += .35; if (level >= limit) { level = limit; phase = 1; } }
+    const hold = limit >= 80 && limit < 100;
+    let label;
+    if (phase === 0) { level += .5; label = 'Charging'; if (level >= limit) { level = limit; phase = 1; held = 0; } }
+    else if (phase === 1 && hold) { label = 'On charger'; if (++held > 90) { phase = 2; held = 0; } }
+    else if (phase === 1) { level -= .12; label = 'Resting'; if (level <= limit - 5) { phase = 0; } }
+    else { label = 'Unplugged'; level -= .3; if (++held > 40) { phase = 0; held = 0; } }
     fill.style.width = level + '%';
     fill.classList.toggle('sail', phase === 1);
     pct.textContent = Math.round(level) + '%';
-    state.textContent = limit >= 100 ? (level >= 100 ? 'Full' : 'Charging') : ['Charging', 'Resting', 'Topping up'][phase];
+    state.textContent = limit >= 100 ? (level >= 100 ? 'Full' : 'Charging') : label;
     steps.forEach((s, i) => s.classList.toggle('on', i === phase));
   };
   setInterval(tick, reduce ? 400 : 60);

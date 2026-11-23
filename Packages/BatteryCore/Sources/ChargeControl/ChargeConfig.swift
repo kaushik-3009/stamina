@@ -22,6 +22,10 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
     /// Turn Low Power Mode on when on battery at or below this percent
     /// (100 = whenever on battery), and off again when plugged in.
     public var lowPowerAt: Int?
+    /// Set when Stamina has turned on macOS's own Charge Limit at this percent
+    /// (it holds the battery on the charger). The helper then stops cutting the
+    /// charger once the battery is at or below it.
+    public var nativeHold: Int?
 
     public enum LEDMode: String, Codable, Sendable, CaseIterable {
         case system      // macOS controls the MagSafe LED
@@ -82,6 +86,7 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
         calibration = try c.decodeIfPresent(Calibration.self, forKey: .calibration)
         boost = try c.decodeIfPresent(Boost.self, forKey: .boost)
         lowPowerAt = try c.decodeIfPresent(Int.self, forKey: .lowPowerAt)
+        nativeHold = try c.decodeIfPresent(Int.self, forKey: .nativeHold)
     }
 
     /// Clamped to safe values — the helper never trusts the client blindly.
@@ -103,6 +108,7 @@ public struct ChargeConfig: Codable, Sendable, Equatable {
             c.boost = b.until > Date() ? b : nil
         }
         if let l = lowPowerAt { c.lowPowerAt = min(max(l, 5), 100) }
+        if let h = nativeHold { c.nativeHold = (80...95).contains(h) ? h : nil }
         return c
     }
 

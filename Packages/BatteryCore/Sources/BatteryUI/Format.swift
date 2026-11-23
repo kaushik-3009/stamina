@@ -29,4 +29,26 @@ public enum Format {
         guard let c else { return "—" }
         return String(format: "%.1f °C", c)
     }
+
+    /// The last 24 hours up to the newest point, so a "last 24 hours" chart
+    /// always spans the full day even when the app hasn't been running all of it.
+    public static func dayDomain(_ times: [Date]) -> ClosedRange<Date> {
+        let end = max(times.max() ?? Date(), Date().addingTimeInterval(-60))
+        return end.addingTimeInterval(-24 * 3600)...end
+    }
+
+    /// Whole hours divisible by `every`, kept clear of both ends so labels aren't clipped.
+    public static func hourTicks(_ domain: ClosedRange<Date>, every: Int, calendar: Calendar = .current) -> [Date] {
+        let margin: TimeInterval = Double(every) * 900   // a quarter of the spacing
+        var out: [Date] = []
+        guard var t = calendar.dateInterval(of: .hour, for: domain.lowerBound)?.end else { return out }
+        while t <= domain.upperBound {
+            if calendar.component(.hour, from: t) % every == 0,
+               t.timeIntervalSince(domain.lowerBound) > margin, domain.upperBound.timeIntervalSince(t) > margin {
+                out.append(t)
+            }
+            t = t.addingTimeInterval(3600)
+        }
+        return out
+    }
 }

@@ -61,6 +61,15 @@ struct MenuBarItem: View {
                     NSApp.activate()
                     openWindow(id: WindowIDs.onboarding)
                 }
+                if onboardingDone { await HelperUpdatePrompt.offerIfNeeded() }
+                // Once a minute: helper state for the menu bar, and macOS's
+                // Charge Limit kept in step with boosts and top-ups.
+                while !Task.isCancelled {
+                    await helper.refresh()
+                    model.helperStatus = helper.status
+                    await helper.reconcileAppleLimit()
+                    try? await Task.sleep(for: .seconds(60))
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: URLCommands.received)) { note in
                 guard let url = note.object as? URL else { return }
@@ -208,5 +217,35 @@ struct ReportWindow: View {
             WindowFocus.focusSettings()
         }
         .task { model.refreshReport() }
+    }
+}
+
+/// After an app update, a developer-installed helper (`make helper`) is left
+/// behind. Offer to bring it up to date once per new helper build.
+@MainActor
+enum HelperUpdatePrompt {
+    static let declinedKey = "helperUpdateDeclined"
+
+    static func offerIfNeeded() async {
+        let installer = HelperInstaller()
+        guard installer.devHelperOutdated else { return }
+        let id = installer.bundledHelperID
+        guard UserDefaults.standard.string(forKey: declinedKey) != id else { return }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Update the charge helper?"
+        alert.informativeText = "This version of Stamina comes with a newer charge helper. Updating it asks for your password once."
+        alert.addButton(withTitle: "Update")
+        alert.addButton(withTitle: "Not Now")
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            UserDefaults.standard.set(id, forKey: declinedKey)
+            return
+        }
+        if !installer.updateDevHelper(), let e = installer.error {
+            let fail = NSAlert()
+            fail.messageText = "Couldn't update the helper"
+            fail.informativeText = e
+            fail.runModal()
+        }
     }
 }

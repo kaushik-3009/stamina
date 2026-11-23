@@ -56,6 +56,7 @@ targets:
         SUPublicEDKey: "g+HkHlj6bGiL/imOlhDOQv6TOZBXnXJG9lHbFn5lbE0="
         NSCalendarsFullAccessUsageDescription: "Stamina looks at the next day of events to suggest a full charge before trips and long days. Events never leave your Mac."
         SUEnableInstallerLauncherService: false
+        SUEnableAutomaticChecks: true      # check daily without asking first
         CFBundleURLTypes:
           - CFBundleURLName: app.getstamina.mac
             CFBundleURLSchemes: [stamina]

@@ -1,5 +1,5 @@
 # Terminal-only workflow — no Xcode window needed.
-#   make run        build (xcodebuild via XcodeGen: app + widget + Shortcuts) and relaunch
+#   make run        build (xcodebuild via XcodeGen: app + widget + Shortcuts), install to /Applications, relaunch
 #   make previews   render every UI state to previews/*.png
 #   make live       render the popover with real data from this Mac
 #   make test       unit tests
@@ -14,7 +14,7 @@ APP      := build/Stamina.app
 CONFIG   ?= Release
 JOBS     ?= 4
 
-.PHONY: icon release license gen app run stop previews live test stats clean helper helper-uninstall diag
+.PHONY: icon release license gen app install run stop previews live test stats clean helper helper-uninstall diag
 BTDIAG   := $(PKG)/.build/release/btdiag
 
 gen:
@@ -32,8 +32,20 @@ app: gen
 stop:
 	-pkill -x Stamina
 
-run: app stop
-	open $(APP)
+# Dev builds run from /Applications, like a real install (one copy, one widget,
+# Sparkle and the login item see the same path).
+INSTALLED := /Applications/Stamina.app
+LSREG := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+install: stop
+	rm -rf $(INSTALLED) && ditto $(APP) $(INSTALLED)
+	-pluginkit -r $(APP)/Contents/PlugIns/StaminaWidget.appex 2>/dev/null
+	-$(LSREG) -u $(APP) 2>/dev/null
+	$(LSREG) -f $(INSTALLED)
+	pluginkit -a $(INSTALLED)/Contents/PlugIns/StaminaWidget.appex
+
+run: app install
+	open $(INSTALLED)
 
 previews:
 	cd $(PKG) && swift build -j $(JOBS) --scratch-path .build-dev --product uipreview -q

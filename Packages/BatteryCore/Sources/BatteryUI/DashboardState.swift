@@ -103,13 +103,22 @@ public struct DashboardState: Sendable, Equatable {
         return .holding
     }
 
+    /// Plugged in at the limit with the battery out of the loop: the Mac runs
+    /// on the charger and the battery neither charges nor drains.
+    public var heldOnCharger: Int? {
+        guard mode == .holding, let b = battery else { return nil }
+        let limit = helper.flatMap { $0.config.limit < 100 ? $0.config.limit : nil } ?? chargeLimit?.limit
+        guard let limit, b.percent >= limit - 1 else { return nil }
+        return limit
+    }
+
     /// One-line status under the big percentage.
     public var statusLine: String {
         guard let b = battery else { return error ?? "Reading battery…" }
         let limit = helper.flatMap { $0.config.limit < 100 ? $0.config.limit : nil } ?? chargeLimit?.limit
         switch mode {
         case .sailing:
-            return "Plugged in · \(helper?.reason ?? "running on battery")"
+            return "Charger off for now · \(helper?.reason ?? "running on battery")"
         case .charging:
             let m = timeToLimit ?? b.timeToFull
             let eta = m.map { " · \(Format.minutes($0)) to \(limit ?? 100)%" } ?? ""
@@ -118,7 +127,7 @@ public struct DashboardState: Sendable, Equatable {
             if let m = timeLeft?.minutes ?? b.timeToEmpty { return "On battery · \(Format.minutes(m)) left" }
             return "On battery · estimating…"
         case .holding:
-            if let lim = limit, b.percent >= lim - 1 { return "Plugged in · held at \(lim)% limit" }
+            if let lim = heldOnCharger { return "Plugged in · battery resting at \(lim)%" }
             return "Plugged in · not charging"
         case .full:
             return "Plugged in · fully charged"

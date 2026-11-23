@@ -31,7 +31,8 @@ func main() {
     try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
     if live {
-        let model = LiveModel(storeURL: nil)
+        // Optional third argument: a copy of a real history database.
+        let model = LiveModel(storeURL: args.count > 1 ? URL(fileURLWithPath: args[1]) : nil)
         model.popoverOpen = true
         Thread.sleep(forTimeInterval: 2)
         model.tick()
@@ -42,6 +43,10 @@ func main() {
         model.tick()
         render(DashboardSectionContent(section: .apps, state: model.state).frame(width: 840), dark: false,
                to: out.appendingPathComponent("live-window-apps.png"))
+        render(DashboardSectionContent(section: .overview, state: model.state).frame(width: 1000), dark: true,
+               to: out.appendingPathComponent("live-window-overview.png"))
+        render(DashboardSectionContent(section: .history, state: model.state).frame(width: 1000), dark: true,
+               to: out.appendingPathComponent("live-window-history.png"))
         return
     }
 

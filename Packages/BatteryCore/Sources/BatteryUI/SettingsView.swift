@@ -46,6 +46,7 @@ public struct SettingsView: View {
                 }
                 Button("Run setup again…") { openWindow(id: WindowIDs.onboarding) }
                 CLIInstallRow()
+                HelperUpdateRow()
                 Section {
                     Button("Remove charge helper…", role: .destructive) { confirmRemove = true }
                         .disabled(removing)
@@ -168,5 +169,27 @@ struct CLIInstallRow: View {
             error = (err[NSAppleScript.errorMessage] as? String) ?? "Couldn't install the command."
         }
         installed = Self.isInstalled
+    }
+}
+
+/// Developer installs only: a helper copied out by `make helper` doesn't follow
+/// app updates, so offer to replace it with the one this app carries.
+struct HelperUpdateRow: View {
+    @State private var installer = HelperInstaller()
+    @State private var outdated = false
+
+    var body: some View {
+        Group {
+            if outdated {
+                LabeledContent("Charge helper") {
+                    Button("Update…") {
+                        installer.updateDevHelper()
+                        outdated = installer.devHelperOutdated
+                    }
+                }
+                if let e = installer.error { Text(e).font(.caption).foregroundStyle(.red) }
+            }
+        }
+        .onAppear { installer.refresh(); outdated = installer.devHelperOutdated }
     }
 }

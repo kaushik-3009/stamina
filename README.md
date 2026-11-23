@@ -42,13 +42,13 @@
   <tr>
     <td align="center"><sub>What is draining the battery, and the fix</sub></td>
     <td align="center"><sub>Energy per app, in %/h and watts</sub></td>
-    <td align="center"><sub>Held at 80%, then charging back to it</sub></td>
+    <td align="center"><sub>Held at 80% while running on the charger</sub></td>
   </tr>
 </table>
 
 | | Free | Pro |
 |---|:---:|:---:|
-| Charge limit with a resting range | ✓ | ✓ |
+| Charge limit, held on the charger: at 80–95% the Mac runs from the adapter and the battery stays put | ✓ | ✓ |
 | Menu bar battery showing the real level, your limit and charging state | ✓ | ✓ |
 | Live power, health, cycle count, temperature | ✓ | ✓ |
 | Top apps by energy (%/h and watts) | ✓ | ✓ |
@@ -82,6 +82,8 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 
 - **Data sources:** `AppleSmartBattery` (IOKit), SMC reads, IOReport energy counters, per-process `proc_pid_rusage`, power assertions, DisplayServices brightness.
 - **Charge control:** a small root helper registered with `SMAppService` writes SMC keys. Policy order: unplugged > safety floor > calibration > heat > discharge > top-up/boost > native limit > limit/resting.
+- **Holding on the charger:** SMC can only cut the adapter, which makes the battery drain and recharge (80 → 75 → 80). For limits of 80, 85, 90 or 95%, the app sets macOS's own Charge Limit through PowerUI (`PowerUISmartChargeClient`), so the Mac runs from the adapter and the battery stays at the limit. The helper then only cuts the adapter to bring a fuller battery down to the limit. Boosts, top-ups and calibration lift the macOS limit and put it back. Limits below 80% keep the resting range.
+- **Helper updates:** with `SMAppService` the helper runs from inside the app and restarts itself when an update replaces it. A developer install (`make helper`) is a copy, so the app offers to update it with one password prompt when it differs.
 - **Lightweight by design:** samples every second only while the popover is open, about once a minute otherwise, and reacts to power-source notifications. Roughly 25 MB of memory and ~0% CPU at idle.
 
 ## Repository layout

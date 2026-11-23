@@ -427,7 +427,8 @@ struct BatteryChart: View {
             }
             .chartYScale(domain: 0...100)
             .chartYAxis { AxisMarks(values: [0, 25, 50, 75, 100]) { AxisGridLine(); AxisValueLabel() } }
-            .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 3)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
+            .chartXScale(domain: Format.dayDomain(points.map(\.time)))
+            .chartXAxis { AxisMarks(values: Format.hourTicks(Format.dayDomain(points.map(\.time)), every: 3)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
             .frame(height: height)
         }
     }
@@ -451,7 +452,8 @@ struct PowerChart: View {
                     .lineStyle(StrokeStyle(lineWidth: 1.2))
             }
             .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Double.self).map { Int($0) } ?? 0) W") } } }
-            .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 3)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
+            .chartXScale(domain: Format.dayDomain(points.map(\.time)))
+            .chartXAxis { AxisMarks(values: Format.hourTicks(Format.dayDomain(points.map(\.time)), every: 3)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
             .frame(height: 140)
         }
     }

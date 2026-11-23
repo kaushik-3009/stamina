@@ -114,6 +114,33 @@ func installSignalHandlers() {
 }
 nonisolated(unsafe) var signalSources: [DispatchSourceSignal] = []
 
+// MARK: - Updates: when the app update replaces this binary, exit so launchd
+// starts the new one (KeepAlive). Charging goes back to macOS for that second.
+
+func executableStamp() -> [Int]? {
+    var st = stat()
+    guard let path = Bundle.main.executablePath, stat(path, &st) == 0 else { return nil }
+    return [Int(st.st_ino), Int(st.st_size), Int(st.st_mtimespec.tv_sec)]
+}
+
+nonisolated(unsafe) var updateTimer: DispatchSourceTimer?
+
+func watchForUpdates() {
+    let start = executableStamp()
+    let t = DispatchSource.makeTimerSource(queue: .main)
+    t.schedule(deadline: .now() + 30, repeating: 30)
+    t.setEventHandler {
+        let now = executableStamp()
+        // Missing mid-replace: wait for the next tick rather than exit into nothing.
+        guard let now, now != start else { return }
+        log("binary replaced, restarting into the new version")
+        MainActor.assumeIsolated { sharedController.restoreDefaults() }
+        exit(0)
+    }
+    t.resume()
+    updateTimer = t
+}
+
 // MARK: - Start
 
 MainActor.assumeIsolated {
@@ -127,6 +154,7 @@ MainActor.assumeIsolated {
     installSignalHandlers()
     installPowerSourceNotification()
     installSleepNotification()
+    watchForUpdates()
     sharedController.evaluate()
 }
 
