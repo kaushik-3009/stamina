@@ -42,5 +42,12 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/releases/Stamina.dmg",
+      "destination": "/releases/Stamina-0.9.0.dmg",
+      "permanent": false
+    }
   ]
 }

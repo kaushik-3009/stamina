@@ -23,10 +23,11 @@ gen:
 # xcodebuild is required: App Intents metadata and the widget extension need it.
 app: gen
 	cd $(PKG) && swift build -c release -j $(JOBS) --product batteryhelper -q
+	cd $(PKG) && swift build -c release -j $(JOBS) --product stamina -q
 	xcodebuild -project Stamina.xcodeproj -scheme Stamina -configuration $(CONFIG) \
 		-derivedDataPath build/xcode -jobs $(JOBS) -quiet build
 	rm -rf $(APP) && ditto build/xcode/Build/Products/$(CONFIG)/Stamina.app $(APP)
-	Tools/embed-helper.sh $(APP) $(PKG)/.build/release/batteryhelper
+	CLI=$(PKG)/.build/release/stamina Tools/embed-helper.sh $(APP) $(PKG)/.build/release/batteryhelper
 
 stop:
 	-pkill -x Stamina

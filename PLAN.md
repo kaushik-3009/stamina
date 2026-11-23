@@ -78,8 +78,8 @@ Makefile                   run · previews · live · test · stats · xcbuild
       last wake/sleep reason
 - [x] SQLite store: minute rows → hourly rollups, app energy merge, tests
 - [x] `Recorder`: ties it together (≈12 MB RSS, ≈0.26% CPU in a debug build at 5 s ticks)
-- [ ] Keyboard backlight (CoreBrightness, private)
-- [ ] Sleep/wake events + overnight drain (NSWorkspace notifications in the app, M2)
+- [x] Keyboard backlight (CoreBrightness, private): reader, insight, on-battery automation, `stamina keyboard`
+- [x] Sleep/wake events + overnight drain (done in M4)
 - [ ] CPU/GPU frequencies & residency (IOReport state channels)
 - [ ] Root-only process visibility via the helper (M3)
 - [x] Native charge limit read (powerd `ChargeCtrlPolicy` archive, unprivileged)
@@ -92,7 +92,7 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [x] Settings window (menu bar style, open at login, charge limit, about)
 - [x] Adaptive sampling: 10 s background, 2 s + live per-app while open.
       **Measured: 19 MB footprint, 0.0% CPU idle** (release)
-- [ ] Sleep/wake + overnight drain (NSWorkspace notifications)
+- [x] Sleep/wake + overnight drain (done in M4)
 - [x] App icon (Tools/icon, `make icon`)
 - [x] Product name: Stamina
 
@@ -191,10 +191,25 @@ Makefile                   run · previews · live · test · stats · xcbuild
       energy share (screen vs apps), daily use, health trend; habit + background-app insights
 - [x] Low Power Mode automation (helper runs pmset on rule transitions only) — needs `make helper`
 - [x] Settings → General → Remove charge helper
-- [ ] Keyboard backlight power (private CoreBrightness) — deferred
-- [ ] Calendar-aware charging advice (EventKit, opt-in) — deferred
+- [x] Keyboard backlight power (private CoreBrightness), signature-checked calls
+- [x] Calendar-aware charging advice (EventKit, opt-in): top-up before trips and long days
+- [x] Today vs usual card (per awake hour, apps, brightness, sleep)
+- [x] Menu bar glyph: real fill, limit notch, charging/plugged badge, red when low
+- [x] `stamina` CLI in Contents/Helpers, linked from Settings
+- [x] Download page, privacy page, DMG + Sparkle appcast via Tools/package.sh (unnotarized beta)
 - [x] Shortcuts (App Intents: status, set limit, charge to full, discharge, MagSafe light) + desktop widget (small/medium). App now builds with xcodebuild (`make app`); widget reads ~/Library/Application Support/Stamina/Widget/snapshot.json via a read-only sandbox exception
       (`sudo xcodebuild -runFirstLaunch` still pending)
+- [x] Full window (Overview / Apps / History / Report / Battery / Charging), GPU energy split per app by GPU time
+- [x] App detail page: 7-day energy, share on battery, hour-of-day pattern, CPU time, wake-ups
+- [x] Charger & cable check (`ChargerCheck`): non-PD, phone chargers (<20 V), 60 W cable cap, slow, can't keep up
+- [x] Accessory batteries: HID `BatteryPercent` (Magic devices) + `system_profiler` (AirPods L/R/case), `stamina devices`
+- [x] Watched apps: notify once per unplug when a named app uses power on battery
+- [x] CSV export (minutes / hours / apps) from the window and `stamina export`; Battery Report share image (1200×630)
+- [x] More Shortcuts (charge to 100% once, time left, health, heat protection, calibrate)
+- [x] Control Center controls (macOS 26+): limit toggle, charge to 100% once, open. They open `stamina://` links
+      the app runs (the sandboxed extension can't reach the helper). Links verified; controls not yet added by hand
+- [x] Menu bar styles: time left, percentage inside the battery; glyph redrawn (lighter outline, rounded cap)
+- [ ] Translations (String Catalog) once the copy settles
 - [x] Product name (Stamina) + app icon; one-page website in website/ (Cloudflare Pages-ready; price placeholder $12)
 
 ---

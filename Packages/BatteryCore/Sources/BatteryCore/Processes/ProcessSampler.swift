@@ -9,14 +9,21 @@ public struct ProcessUsage: Sendable, Equatable {
     /// The process macOS holds responsible (e.g. Chrome for "Chrome Helper").
     public let responsiblePID: pid_t
     public let cpuSeconds: Double
-    public let energyJoules: Double?      // nil when the kernel reports no energy data
+    public let energyJoules: Double?      // CPU energy; nil when the kernel reports no energy data
+    /// This process's share of the GPU's measured energy (by its share of GPU time).
+    public var gpuJoules: Double = 0
+    public var gpuSeconds: Double = 0
     public let wakeups: UInt64            // idle + interrupt wakeups
     public let diskBytesRead: UInt64
     public let diskBytesWritten: UInt64
     public let interval: Double
 
     public var cpuPercent: Double { interval > 0 ? cpuSeconds / interval * 100 : 0 }
-    public var watts: Double? { energyJoules.map { interval > 0 ? $0 / interval : 0 } }
+    public var watts: Double? {
+        guard energyJoules != nil || gpuJoules > 0 else { return nil }
+        return interval > 0 ? ((energyJoules ?? 0) + gpuJoules) / interval : 0
+    }
+    public var gpuWatts: Double { interval > 0 ? gpuJoules / interval : 0 }
     public var wakeupsPerSecond: Double { interval > 0 ? Double(wakeups) / interval : 0 }
 }
 
@@ -27,6 +34,8 @@ public struct AppUsage: Sendable, Equatable {
     public let pids: [pid_t]
     public let cpuPercent: Double
     public let watts: Double?
+    /// The GPU part of `watts`.
+    public var gpuWatts: Double = 0
     public let wakeupsPerSecond: Double
     public let diskBytesPerSecond: Double
 }
@@ -46,6 +55,8 @@ public final class ProcessSampler {
 
     private var last: [pid_t: Raw] = [:]
     private var lastTime: ContinuousClock.Instant?
+    private var lastGPU: [pid_t: UInt64] = [:]
+    private let gpuEnergy = IOReportSampler(groups: ["Energy Model"])
     private var nameCache: [pid_t: (start: UInt64, name: String, path: String?, responsible: pid_t)] = [:]
     private let ticksToSeconds: Double
 
@@ -63,7 +74,13 @@ public final class ProcessSampler {
         for pid in Self.allPIDs() {
             if let raw = Self.rusage(pid) { current[pid] = raw }
         }
+        let gpuNow = GPUClientTimes.read()
+        let gpuJ = gpuEnergy?.next().map { chs, _ in chs.first { $0.name == "GPU Energy" }?.joules ?? 0 } ?? 0
+        var gpuDelta: [pid_t: UInt64] = [:]
+        for (pid, ns) in gpuNow { if let p = lastGPU[pid], ns > p { gpuDelta[pid] = ns - p } }
+        let gpuTotal = Double(gpuDelta.values.reduce(0, +))
         defer {
+            lastGPU = gpuNow
             last = current
             lastTime = now
             nameCache = nameCache.filter { current[$0.key]?.startTime == $0.value.start }
@@ -79,9 +96,10 @@ public final class ProcessSampler {
             let cpu = cur.cpuTicks &- prev.cpuTicks
             let energy = cur.energyNJ &- prev.energyNJ
             let wake = cur.wakeups &- prev.wakeups
-            guard cpu > 0 || energy > 0 || wake > 0 else { continue }
+            let gpuNS = gpuDelta[pid] ?? 0
+            guard cpu > 0 || energy > 0 || wake > 0 || gpuNS > 0 else { continue }
             let info = identity(pid, start: cur.startTime)
-            out.append(ProcessUsage(
+            var u = ProcessUsage(
                 pid: pid, name: info.name, path: info.path, responsiblePID: info.responsible,
                 cpuSeconds: Double(cpu) * ticksToSeconds,
                 energyJoules: cur.energyNJ == 0 ? nil : Double(energy) / 1e9,
@@ -89,7 +107,12 @@ public final class ProcessSampler {
                 diskBytesRead: cur.diskRead &- prev.diskRead,
                 diskBytesWritten: cur.diskWrite &- prev.diskWrite,
                 interval: interval
-            ))
+            )
+            if gpuNS > 0 {
+                u.gpuSeconds = Double(gpuNS) / 1e9
+                if gpuTotal > 0 { u.gpuJoules = gpuJ * Double(gpuNS) / gpuTotal }
+            }
+            out.append(u)
         }
         return out.sorted { ($0.watts ?? $0.cpuPercent) > ($1.watts ?? $1.cpuPercent) }
     }
@@ -105,7 +128,7 @@ public final class ProcessSampler {
                 ?? owner?.name ?? nameCache[rpid]?.name ?? procs[0].name
             let interval = procs[0].interval
             let watts = procs.compactMap(\.watts)
-            return AppUsage(
+            var app = AppUsage(
                 name: name, bundlePath: bundle, pids: procs.map(\.pid),
                 cpuPercent: procs.reduce(0) { $0 + $1.cpuPercent },
                 watts: watts.isEmpty ? nil : watts.reduce(0, +),
@@ -113,6 +136,8 @@ public final class ProcessSampler {
                 diskBytesPerSecond: interval > 0
                     ? Double(procs.reduce(UInt64(0)) { $0 + $1.diskBytesRead + $1.diskBytesWritten }) / interval : 0
             )
+            app.gpuWatts = procs.reduce(0) { $0 + $1.gpuWatts }
+            return app
         }
         .sorted { ($0.watts ?? $0.cpuPercent) > ($1.watts ?? $1.cpuPercent) }
     }

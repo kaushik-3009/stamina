@@ -15,7 +15,8 @@ public enum Format {
     public static func watts(_ w: Double?, digits: Int = 1) -> String {
         guard let w, w.isFinite else { return "—" }
         let a = abs(w)
-        if a > 0 && a < 0.1 { return "<0.1 W" }
+        let floor = digits >= 2 ? 0.01 : 0.1
+        if a > 0 && a < floor { return digits >= 2 ? "<0.01 W" : "<0.1 W" }
         return String(format: "%.\(digits)f W", a)
     }
 

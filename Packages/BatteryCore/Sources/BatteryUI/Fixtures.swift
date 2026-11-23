@@ -59,12 +59,55 @@ public enum Fixtures {
     }
 
     static let apps: [DashboardState.AppRow] = [
-        .init(name: "Google Chrome", bundlePath: "/Applications/Google Chrome.app", watts: 2.41, cpuPercent: 18),
-        .init(name: "Claude", bundlePath: "/Applications/Claude.app", watts: 1.12, cpuPercent: 9),
-        .init(name: "Zed", bundlePath: "/Applications/Zed.app", watts: 0.48, cpuPercent: 3),
+        .init(name: "Google Chrome", bundlePath: "/Applications/Google Chrome.app", watts: 2.41, cpuPercent: 18, gpuWatts: 0.9),
+        .init(name: "Claude", bundlePath: "/Applications/Claude.app", watts: 1.12, cpuPercent: 9, gpuWatts: 0.35),
+        .init(name: "Zed", bundlePath: "/Applications/Zed.app", watts: 0.48, cpuPercent: 3, gpuWatts: 0.12),
         .init(name: "WindowServer", watts: 0.31, cpuPercent: 4),
         .init(name: "Spotify", bundlePath: "/Applications/Spotify.app", watts: 0.12, cpuPercent: 1),
     ]
+
+    /// The on-battery state with what only the full window shows.
+    public static let devices: [DeviceBattery] = [
+        DeviceBattery(name: "Magic Mouse", kind: .mouse, percent: 64),
+        DeviceBattery(name: "Magic Keyboard", kind: .keyboard, percent: 12),
+        DeviceBattery(name: "AirPods Pro", kind: .headphones, percent: 85,
+                      parts: [.init(label: "Left", percent: 90), .init(label: "Right", percent: 85), .init(label: "Case", percent: 40)]),
+    ]
+
+    /// The plugged-in window (Battery pane: charger check, accessories).
+    public static var windowCharging: DashboardState {
+        var s = all.first { $0.0 == "charging" }?.1 ?? all[0].1
+        s.devices = devices
+        s.chargerCheck = ChargerCheck.evaluate(adapter: s.battery?.adapter, systemWatts: 9, peakAdapterWatts: 52)
+        s.report = report
+        return s
+    }
+
+    public static var appDetail: AppDetail {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        var hours: [AppHour] = []
+        for d in 0..<7 {
+            for h in [9, 10, 11, 14, 15, 16, 21] {
+                let start = today.addingTimeInterval(Double(-d * 86_400 + h * 3600))
+                let base = h >= 14 && h <= 16 ? 2.4 : 1.0
+                hours.append(AppHour(start: start, joules: base * (1 + Double((d * 7 + h) % 5) * 0.2) * 3600 * 0.6,
+                                     cpuSeconds: 900, wakeups: 400))
+            }
+        }
+        let ctx = hours.map { HourDetail(start: $0.start, minutes: 60, batteryMinutes: $0.start.timeIntervalSince(today) > -3 * 86_400 ? 40 : 10,
+                                         chargingMinutes: 0, avgPercent: 60, minPercent: 50, maxPercent: 70, dischargeWh: 5, brightness: 0.6) }
+        return AppDetail.build(name: "Google Chrome", hours: hours, context: ctx, allAppsJoules: 3600 * 260)
+    }
+
+    public static var window: DashboardState {
+        var s = all[0].1
+        s.weekApps = apps.map { var a = $0; a.watts *= 0.7; a.energyWh = a.watts * 7 * 9; return a }
+        s.dayApps = s.dayApps.map { var a = $0; a.energyWh = a.watts * 24; return a }
+        s.report = report
+        s.devices = devices
+        return s
+    }
 
     public static let all: [(String, DashboardState)] = [
         ("on-battery", DashboardState(
@@ -79,10 +122,19 @@ public enum Fixtures {
                         action: .quitApp("Google Chrome")),
                 Insight(id: "brightness", severity: .tip, icon: "sun.max", title: "Brightness is at 90%",
                         detail: "Dropping to 50% saves about 2.5 W ≈ 45 min more battery."),
-                Insight(id: "sleep", severity: .info, icon: "moon", title: "Slept well: 2% in 8 h", detail: "Sleep drain was 0.3%/h."),
+                Insight(id: "keyboard-light", severity: .tip, icon: "light.max", title: "Keyboard light is at 80%",
+                        detail: "It uses about 0.4 W. Turning it off adds about 18 min.", action: .keyboardLightOff),
             ],
             breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3)).with {
                 $0.planLabel = "Trial · 12d"
+                $0.todayDiff = TodayDiff(todayWatts: 8.1, usualWatts: 6.0, headline: "Draining 35% faster than usual", lines: [
+                    .init(id: "new-Zoom", icon: "sparkle", title: "Zoom is new today",
+                          detail: "Averaging 1.6 W. It barely ran in the past week.", direction: .new, watts: 1.6),
+                    .init(id: "brightness", icon: "sun.max.fill", title: "Screen brighter than usual",
+                          detail: "90% on average vs 60%, about 2.0 W more.", direction: .more, watts: 2.0),
+                    .init(id: "quiet-Xcode", icon: "arrow.down.right", title: "Xcode is quieter than usual",
+                          detail: "0.1 W today vs 1.2 W usually.", direction: .less, watts: -1.1),
+                ])
                 $0.timeLeft = TimeEstimate(minutes: 287, low: 230, high: 340, basis: "last 15 min + your usual")
                 $0.advice = ChargingAdvice(title: "Charge to 95% before then",
                                            detail: "Your usual 6 h unplugged from 9 AM takes about 78% (+10% spare).",

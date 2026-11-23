@@ -2,7 +2,8 @@
 # Puts the privileged helper inside an already-built Stamina.app for
 # SMAppService.daemon (Contents/MacOS + Contents/Library/LaunchDaemons), then
 # re-signs the app. Nested code (widget) keeps its own signature.
-#   SIGN_ID=… Tools/embed-helper.sh <Stamina.app> <batteryhelper> [extra codesign flags]
+# Also embeds the `stamina` command-line tool in Contents/Helpers when given.
+#   SIGN_ID=… [CLI=path/to/stamina] Tools/embed-helper.sh <Stamina.app> <batteryhelper> [extra codesign flags]
 set -euo pipefail
 app=$1; helper=$2; shift 2
 sign=${SIGN_ID:--}
@@ -36,6 +37,11 @@ if [[ -d $sp ]]; then
   codesign --force --sign "$sign" --options runtime "$@" "$app/Contents/Frameworks/Sparkle.framework" >/dev/null
 fi
 codesign --force --sign "$sign" --identifier $label --options runtime "$@" "$app/Contents/MacOS/batteryhelper" >/dev/null
+if [[ -n ${CLI:-} ]]; then
+  mkdir -p "$app/Contents/Helpers"
+  cp "$CLI" "$app/Contents/Helpers/stamina"
+  codesign --force --sign "$sign" --identifier app.getstamina.cli --options runtime "$@" "$app/Contents/Helpers/stamina" >/dev/null
+fi
 # Ad-hoc signatures carry no Team ID, so hardened-runtime library validation would
 # refuse Sparkle.framework. Dev builds skip the runtime flag; Developer ID builds keep it.
 rt=(--options runtime); [[ $sign == - ]] && rt=()

@@ -355,5 +355,12 @@ struct BatteryWidget: Widget {
 
 @main
 struct StaminaWidgets: WidgetBundle {
-    var body: some Widget { BatteryWidget() }
+    var body: some Widget {
+        BatteryWidget()
+        if #available(macOS 26.0, *) {
+            ChargeLimitControl()
+            ChargeFullControl()
+            OpenStaminaControl()
+        }
+    }
 }

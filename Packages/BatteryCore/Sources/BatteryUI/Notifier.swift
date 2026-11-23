@@ -49,7 +49,38 @@ public final class Notifier {
         await refreshAuthorization()
     }
 
+    // MARK: Watched apps ("on battery, tell me when Docker is using power")
+
+    public static let watchedAppsKey = "alerts.watchedApps"
+    public static let watchWattsKey = "alerts.watchWatts"
+
+    public var watchedApps: [String] {
+        get { defaults.stringArray(forKey: Self.watchedAppsKey) ?? [] }
+        set { defaults.set(newValue, forKey: Self.watchedAppsKey) }
+    }
+
+    public var watchWatts: Double {
+        let v = defaults.double(forKey: Self.watchWattsKey)
+        return v == 0 ? 0.5 : v
+    }
+
+    private var warnedThisSession: Set<String> = []
+
+    func checkWatched(_ s: DashboardState) {
+        guard authorized == true, s.battery != nil else { return }
+        if s.isPluggedIn { warnedThisSession.removeAll(); return }
+        let watched = Set(watchedApps)
+        guard !watched.isEmpty else { return }
+        for app in s.recentApps where watched.contains(app.name) && app.watts >= watchWatts && !warnedThisSession.contains(app.name) {
+            warnedThisSession.insert(app.name)
+            deliver(Alert(kind: .runawayApp, id: "watch-\(app.name)-\(Int(Date().timeIntervalSince1970))",
+                          title: "\(app.name) is running on battery",
+                          body: "It's using about \(Format.watts(app.watts)). Quit it if you don't need it right now."))
+        }
+    }
+
     func check(_ s: DashboardState, isPro: Bool) {
+        checkWatched(s)
         var kinds = enabled
         guard !kinds.isEmpty, authorized == true, let b = s.battery else { return }
         if !isPro { kinds.remove(.runawayApp) }

@@ -81,6 +81,17 @@ public enum HistoryStoreError: Error, CustomStringConvertible {
     public var description: String { switch self { case .sqlite(let m): "SQLite: \(m)" } }
 }
 
+/// One app's energy in one hour.
+public struct AppHour: Sendable, Equatable {
+    public var start: Date
+    public var joules: Double
+    public var cpuSeconds: Double
+    public var wakeups: Int
+    public init(start: Date, joules: Double, cpuSeconds: Double, wakeups: Int) {
+        self.start = start; self.joules = joules; self.cpuSeconds = cpuSeconds; self.wakeups = wakeups
+    }
+}
+
 /// Local history: minute-level rows for recent days, hourly rollups after that.
 /// Typical size: ~1.5 MB per month of minute data. Not thread-safe; own it from one actor.
 public final class HistoryStore {
@@ -274,6 +285,23 @@ public final class HistoryStore {
                      joules: Double(sqlite3_column_int64(st, 1)) / 1000,
                      cpuSeconds: Double(sqlite3_column_int64(st, 2)) / 1000,
                      wakeups: Int(sqlite3_column_int64(st, 3)))
+        }
+    }
+
+    /// One app's energy per hour since `since` (minute rows grouped, plus rollups).
+    public func appHours(_ app: String, since: Date) throws -> [AppHour] {
+        let t = Int(since.timeIntervalSince1970)
+        return try query("""
+            SELECT h, SUM(e), SUM(c), SUM(w) FROM (
+              SELECT ts / 3600 * 3600 AS h, energy_mj AS e, cpu_ms AS c, wakeups AS w FROM app_energy WHERE app = ? AND ts >= ?
+              UNION ALL
+              SELECT ts, energy_mj, cpu_ms, wakeups FROM app_hourly WHERE app = ? AND ts >= ?
+            ) GROUP BY h ORDER BY h
+            """, [app, t, app, t]) { st in
+            AppHour(start: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
+                    joules: Double(sqlite3_column_int64(st, 1)) / 1000,
+                    cpuSeconds: Double(sqlite3_column_int64(st, 2)) / 1000,
+                    wakeups: Int(sqlite3_column_int64(st, 3)))
         }
     }
 

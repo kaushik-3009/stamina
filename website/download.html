@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download Stamina for Mac</title>
+<meta name="description" content="Download Stamina, the lightweight battery app for Apple silicon Macs, and set it up in a minute.">
+<link rel="canonical" href="https://stamina-mac.vercel.app/download">
+<meta name="theme-color" content="#060912">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="Download Stamina for Mac">
+<meta property="og:image" content="https://stamina-mac.vercel.app/img/og.png">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="stylesheet" href="css/page.css">
+</head>
+<body>
+<div class="glow"></div>
+<nav><div class="wrap">
+  <a class="brand" href="/"><img src="img/logo.svg" alt="" width="30" height="30">Stamina</a>
+  <a class="back" href="/">← Back to the site</a>
+</div></nav>
+
+<main class="wrap narrow">
+  <img class="icon" src="img/icon.png" alt="Stamina app icon" width="112" height="112">
+  <h1>Your download is starting</h1>
+  <p class="lede">If it doesn't, <a class="link" id="dl" href="/releases/Stamina.dmg">download Stamina here</a>.</p>
+  <p class="meta" id="meta">Version 0.9 beta · about 4 MB · macOS 15 or later · Apple silicon</p>
+
+  <h2>Set it up</h2>
+  <ol class="steps">
+    <li><b>Open the downloaded file</b> and drag Stamina into Applications.</li>
+    <li><b>Open Stamina from Applications.</b> This beta isn't notarized by Apple yet, so the first time macOS says it can't check the app.
+      Click <i>Done</i>, open <i>System Settings → Privacy &amp; Security</i>, scroll down and click <i>Open Anyway</i>.
+      You only do this once.</li>
+    <li><b>Click the battery in the menu bar.</b> The setup assistant walks you through the charge limit. Charge control needs your admin password once,
+      to install a small helper.</li>
+    <li><b>Optional:</b> in <i>Settings → General</i>, install the <code>stamina</code> command for Terminal.</li>
+  </ol>
+
+  <div class="note">
+    <b>Updates are automatic.</b> Stamina checks for new versions once a day and asks before installing.
+    To remove it, open <i>Settings → General → Remove charge helper</i>, then drag Stamina to the Trash.
+  </div>
+
+  <h2>What's new</h2>
+  <div id="notes" class="notes"><p class="muted">Loading…</p></div>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 Stamina</span>
+  <span><a href="/privacy">Privacy</a></span>
+</div></footer>
+
+<script>
+(async () => {
+  // Read the current version from the update feed so this page never goes stale.
+  let dmg = '/releases/Stamina.dmg';
+  try {
+    const xml = new DOMParser().parseFromString(await (await fetch('/appcast.xml', { cache: 'no-store' })).text(), 'text/xml');
+    const item = xml.querySelector('item');
+    const enc = item.querySelector('enclosure');
+    const v = item.getElementsByTagName('sparkle:shortVersionString')[0]?.textContent;
+    const mb = (Number(enc.getAttribute('length')) / 1e6).toFixed(1);
+    dmg = new URL(enc.getAttribute('url')).pathname;
+    document.getElementById('dl').href = dmg;
+    if (v) document.getElementById('meta').textContent =
+      `Version ${v} beta · ${mb} MB · macOS 15 or later · Apple silicon`;
+    const notes = item.getElementsByTagName('sparkle:releaseNotesLink')[0]?.textContent;
+    if (notes) {
+      const doc = new DOMParser().parseFromString(await (await fetch(new URL(notes).pathname)).text(), 'text/html');
+      const box = document.getElementById('notes');
+      box.replaceChildren(...doc.body.children);
+    }
+  } catch (e) {
+    document.getElementById('notes').innerHTML = '<p class="muted">See the home page for features.</p>';
+  }
+  if (!sessionStorage.getItem('stamina-dl')) {
+    try { sessionStorage.setItem('stamina-dl', '1'); } catch (e) {}
+    setTimeout(() => { location.href = dmg; }, 600);
+  }
+})();
+</script>
+</body>
+</html>

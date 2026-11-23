@@ -5,6 +5,7 @@ import SwiftUI
 
 @main
 struct StaminaApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = LiveModel()
     @State private var helper = HelperModel()
     @State private var license = LicenseModel()
@@ -18,7 +19,7 @@ struct StaminaApp: App {
         MenuBarExtra {
             PopoverContent(model: model, helper: helper, license: license)
         } label: {
-            MenuBarItem(state: model.state, style: style)
+            MenuBarItem(model: model, helper: helper, style: style)
         }
         .menuBarExtraStyle(.window)
 
@@ -26,6 +27,11 @@ struct StaminaApp: App {
             SettingsView(chargeLimit: model.state.chargeLimit, helper: helper, license: license,
                          updates: updater.controls)
         }
+
+        Window("Stamina", id: WindowIDs.dashboard) {
+            DashboardWindow(model: model, helper: helper, license: license)
+        }
+        .defaultSize(width: 1040, height: 720)
 
         Window("Battery Report", id: WindowIDs.report) {
             ReportWindow(model: model, license: license)
@@ -42,17 +48,29 @@ struct StaminaApp: App {
 
 /// The menu bar label; also opens the setup assistant on first launch.
 struct MenuBarItem: View {
-    let state: DashboardState
+    let model: LiveModel
+    let helper: HelperModel
     let style: MenuBarStyle
     @Environment(\.openWindow) private var openWindow
     @AppStorage(SettingsKeys.onboardingDone) private var onboardingDone = false
 
     var body: some View {
-        MenuBarLabel(state: state, style: style)
+        MenuBarLabel(state: model.state, style: style)
             .task {
                 if !onboardingDone {
                     NSApp.activate()
                     openWindow(id: WindowIDs.onboarding)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: URLCommands.received)) { note in
+                guard let url = note.object as? URL else { return }
+                Task {
+                    let open = await URLCommands.run(url, helper: helper)
+                    model.helperStatus = helper.status
+                    if open {
+                        NSApp.activate()
+                        openWindow(id: WindowIDs.dashboard)
+                    }
                 }
             }
     }
@@ -84,7 +102,28 @@ struct PopoverContent: View {
         var state = model.state
         state.isPro = license.isPro
         if case .pro = license.plan { state.planLabel = nil } else { state.planLabel = license.plan.shortLabel }
-        return PopoverView(state: state, actions: PopoverActions(
+        return PopoverView(state: state, actions: AppActions.make(
+            model: model, helper: helper, openWindow: openWindow, openSettings: openSettings))
+        .onAppear {
+            model.popoverOpen = true
+            license.refresh()
+        }
+        .onDisappear { model.popoverOpen = false }
+        .task {
+            while !Task.isCancelled {
+                await helper.refresh()
+                model.helperStatus = helper.status
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+}
+
+@MainActor
+enum AppActions {
+    static func make(model: LiveModel, helper: HelperModel, openWindow: OpenWindowAction,
+                     openSettings: OpenSettingsAction) -> PopoverActions {
+        var a = PopoverActions(
             openSettings: {
                 openSettings()
                 WindowFocus.focusSettings()
@@ -104,13 +143,49 @@ struct PopoverContent: View {
             openReport: {
                 NSApp.activate()
                 openWindow(id: WindowIDs.report)
+            },
+            keyboardLightOff: { KeyboardBacklight.shared.setBrightness(0) },
+            topUp: { target, until in
+                Task {
+                    await helper.update { c in c.boost = .init(target: target, until: until) }
+                    model.helperStatus = helper.status
+                }
+            },
+            openDashboard: {
+                NSApp.activate()
+                openWindow(id: WindowIDs.dashboard)
             }
-        ))
+        )
+        a.appDetail = { model.appDetail($0) }
+        a.exportCSV = { kind in CSVSaver.save(model.exportCSV(kind), kind: kind) }
+        return a
+    }
+}
+
+/// The full window. Shows a Dock icon while open, like a normal app window.
+struct DashboardWindow: View {
+    let model: LiveModel
+    let helper: HelperModel
+    let license: LicenseModel
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        var state = model.state
+        state.isPro = license.isPro
+        return DashboardView(state: state, actions: AppActions.make(
+            model: model, helper: helper, openWindow: openWindow, openSettings: openSettings), helper: helper)
+        .bringsWindowForward()
         .onAppear {
-            model.popoverOpen = true
+            model.windowOpen = true
+            NSApp.setActivationPolicy(.regular)
             license.refresh()
+            model.refreshReport()
         }
-        .onDisappear { model.popoverOpen = false }
+        .onDisappear {
+            model.windowOpen = false
+            NSApp.setActivationPolicy(.accessory)
+        }
         .task {
             while !Task.isCancelled {
                 await helper.refresh()

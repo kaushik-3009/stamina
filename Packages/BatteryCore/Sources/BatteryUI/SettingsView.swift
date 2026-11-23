@@ -11,6 +11,7 @@ public enum SettingsKeys {
 public enum WindowIDs {
     public static let onboarding = "onboarding"
     public static let report = "report"
+    public static let dashboard = "dashboard"
 }
 
 public struct SettingsView: View {
@@ -44,6 +45,7 @@ public struct SettingsView: View {
                     Text(loginError).font(.caption).foregroundStyle(.red)
                 }
                 Button("Run setup again…") { openWindow(id: WindowIDs.onboarding) }
+                CLIInstallRow()
                 Section {
                     Button("Remove charge helper…", role: .destructive) { confirmRemove = true }
                         .disabled(removing)
@@ -124,5 +126,47 @@ struct UpdateSection: View {
             Button("Check for Updates…", action: updates.check).disabled(!updates.canCheck())
             Toggle("Check automatically", isOn: updates.automatic).toggleStyle(.checkbox).font(.caption)
         }
+    }
+}
+
+/// Links /usr/local/bin/stamina to the copy inside the app bundle, so app
+/// updates keep the command current. Needs an admin password once.
+struct CLIInstallRow: View {
+    static let link = "/usr/local/bin/stamina"
+    @State private var installed = CLIInstallRow.isInstalled
+    @State private var error: String?
+
+    static var bundled: String? {
+        let p = Bundle.main.bundlePath + "/Contents/Helpers/stamina"
+        return FileManager.default.isExecutableFile(atPath: p) ? p : nil
+    }
+
+    static var isInstalled: Bool {
+        guard let b = bundled else { return false }
+        return (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) == b
+    }
+
+    var body: some View {
+        if let bundled = Self.bundled {
+            LabeledContent("Command-line tool") {
+                if installed {
+                    Text("Installed as `stamina`").foregroundStyle(.secondary)
+                } else {
+                    Button("Install…") { install(bundled) }
+                }
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+        }
+    }
+
+    private func install(_ target: String) {
+        let sh = "mkdir -p /usr/local/bin && ln -sf '\(target)' '\(Self.link)'"
+        let script = "do shell script \"\(sh)\" with administrator privileges"
+        var err: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&err)
+        if let err, (err[NSAppleScript.errorNumber] as? Int) != -128 {
+            error = (err[NSAppleScript.errorMessage] as? String) ?? "Couldn't install the command."
+        }
+        installed = Self.isInstalled
     }
 }

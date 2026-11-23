@@ -19,7 +19,7 @@ trap 'mv $cfg.bak $cfg' EXIT
 sed -i '' "s/TEAMID_PLACEHOLDER/$TEAM_ID/" $cfg
 
 echo "→ building $version (release, team-pinned XPC requirement)"
-(cd Packages/BatteryCore && swift build -c release -j 4 --product batteryhelper -q -Xswiftc -DRELEASE)
+(cd Packages/BatteryCore && swift build -c release -j 4 --product batteryhelper -q -Xswiftc -DRELEASE && swift build -c release -j 4 --product stamina -q -Xswiftc -DRELEASE)
 xcodegen generate --quiet
 out=build/release
 rm -rf $out && mkdir -p $out
@@ -31,7 +31,7 @@ xcodebuild -project Stamina.xcodeproj -scheme Stamina -configuration Release \
 ditto build/xcode-release/Build/Products/Release/Stamina.app $out/Stamina.app
 app=$out/Stamina.app
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" $app/Contents/Info.plist
-SIGN_ID="$SIGN_ID" Tools/embed-helper.sh $app Packages/BatteryCore/.build/release/batteryhelper --timestamp
+CLI=Packages/BatteryCore/.build/release/stamina SIGN_ID="$SIGN_ID" Tools/embed-helper.sh $app Packages/BatteryCore/.build/release/batteryhelper --timestamp
 # The app binary must carry the team-pinned requirement, not the dev one.
 strings $app/Contents/MacOS/Stamina | grep -q "anchor apple generic" || { echo "RELEASE flag missing in app"; exit 1; }
 codesign --verify --strict --verbose=2 $app

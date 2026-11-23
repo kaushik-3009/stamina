@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "Licensing", targets: ["Licensing"]),
         .library(name: "StaminaShared", targets: ["StaminaShared"]),
         .executable(name: "btdiag", targets: ["btdiag"]),
+        .executable(name: "stamina", targets: ["stamina"]),
     ],
     targets: [
         // Thin C layer: SMC structs must match the kernel's C layout exactly.
@@ -43,6 +44,8 @@ let package = Package(
             name: "btdiag",
             dependencies: ["BatteryCore", "ChargeControl"]
         ),
+        // User-facing command-line tool, shipped inside the app bundle.
+        .executableTarget(name: "stamina", dependencies: ["BatteryCore", "ChargeControl"]),
         .testTarget(
             name: "BatteryCoreTests",
             dependencies: ["BatteryCore", "ChargeControl", "Licensing", "StaminaShared"]

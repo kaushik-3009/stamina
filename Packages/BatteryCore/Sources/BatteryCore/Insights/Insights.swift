@@ -17,6 +17,10 @@ public struct Insight: Sendable, Equatable, Identifiable {
 
     public enum Action: Sendable, Equatable {
         case quitApp(String)
+        /// Turn the keyboard backlight off.
+        case keyboardLightOff
+        /// Charge to `target`% until `until`, then go back to the usual limit.
+        case topUp(target: Int, until: Date)
     }
 
     public init(id: String, severity: Severity, icon: String, title: String, detail: String, action: Action? = nil) {
@@ -66,6 +70,10 @@ public struct InsightInput: Sendable {
     public var report: BatteryReport?
     /// The charge limit in force (100 = none).
     public var limit = 100
+    /// Keyboard backlight, when the Mac has one.
+    public var keyboard: KeyboardBacklight.State?
+    /// Upcoming calendar events (only when the user turned Calendar advice on).
+    public var events: [CalendarEvent] = []
     /// Real apps drawing power with no windows open (background).
     public var backgroundApps: [App] = []
     public var now = Date()
@@ -110,6 +118,7 @@ public enum InsightEngine {
             runawayApp, drainVsUsual, weakCharger, hotBattery, overnightDrain,
             brightnessTip, displayAwake, lowPowerTip, appSpike, busyGPU,
             backgroundApps, highChargeHabit, deepDischargeHabit, screenShare, heavyHours,
+            keyboardLight, CalendarAdvisor.insight,
         ]
         return rules.compactMap { $0(i) }.sorted { $0.severity > $1.severity }
     }
@@ -216,6 +225,17 @@ public enum InsightEngine {
         return Insight(id: "sleep-ok", severity: .info, icon: "moon",
                        title: "Slept well: \(lost)% in \(String(format: "%.0f", s.hours)) h",
                        detail: "Sleep drain was \(String(format: "%.1f", rate))%/h.")
+    }
+
+    static func keyboardLight(_ i: InsightInput) -> Insight? {
+        guard onBattery(i), !i.lidClosed, let k = i.keyboard, !k.suppressed, k.brightness >= 0.35 else { return nil }
+        var detail = "It uses about \(fmtW(k.watts))."
+        if let total = i.systemWatts, let m = minutesGained(saving: k.watts, total: total, battery: i.battery), m >= 5 {
+            detail += " Turning it off adds about \(fmtMin(m))."
+        }
+        return Insight(id: "keyboard-light", severity: .tip, icon: "light.max",
+                       title: "Keyboard light is at \(Int((k.brightness * 100).rounded()))%", detail: detail,
+                       action: .keyboardLightOff)
     }
 
     static func brightnessTip(_ i: InsightInput) -> Insight? {

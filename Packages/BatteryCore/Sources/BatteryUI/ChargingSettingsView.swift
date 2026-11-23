@@ -9,6 +9,9 @@ struct ChargingSettingsView: View {
 
     @State private var draftLimit: Double = 80
     @State private var editing = false
+    @AppStorage(KeyboardAutomation.key) private var keyboard = KeyboardOnBattery.leave.rawValue
+    @AppStorage(CalendarReader.key) private var calendarAdvice = false
+    @State private var calendarDenied = false
 
     var body: some View {
         Form {
@@ -91,6 +94,14 @@ struct ChargingSettingsView: View {
             }
             Text("Stamina turns it on when the rule applies and off when you plug in. Switching it yourself in the meantime is respected.")
                 .font(.caption).foregroundStyle(.secondary)
+            if KeyboardBacklight.shared.isAvailable {
+                proRow("Keyboard light on battery") {
+                    Picker("Keyboard light on battery", selection: $keyboard) {
+                        ForEach(KeyboardOnBattery.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden()
+                }
+            }
         }
 
         Section {
@@ -112,6 +123,22 @@ struct ChargingSettingsView: View {
                 Text("Charging starts up to 3 h before, then the normal limit returns an hour after.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            proRow("Calendar") {
+                Toggle("Suggest a full charge before trips and long days", isOn: Binding(
+                    get: { calendarAdvice },
+                    set: { on in
+                        if on {
+                            Task {
+                                calendarAdvice = await CalendarReader.shared.requestAccess()
+                                calendarDenied = !calendarAdvice
+                            }
+                        } else { calendarAdvice = false }
+                    }))
+            }
+            Text(calendarDenied
+                 ? "Calendar access is off. Allow Stamina in System Settings → Privacy & Security → Calendars."
+                 : "Looks for flights, trips and long events elsewhere in the next 18 hours. Events never leave your Mac.")
+                .font(.caption).foregroundStyle(.secondary)
         }
 
         Section {

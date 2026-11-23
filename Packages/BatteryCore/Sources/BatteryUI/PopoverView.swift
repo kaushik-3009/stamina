@@ -10,11 +10,30 @@ public struct PopoverActions {
     /// Raise the limit to this percent for the next 24 h (nil cancels).
     public var boost: (Int?) -> Void = { _ in }
     public var openReport: () -> Void = {}
+    public var keyboardLightOff: () -> Void = {}
+    /// Charge to a target until a time (calendar advice).
+    public var topUp: (Int, Date) -> Void = { _, _ in }
+    /// Opens the full Stamina window.
+    public var openDashboard: () -> Void = {}
+    /// One app's last week (nil when there's no history).
+    public var appDetail: (String) -> AppDetail? = { _ in nil }
+    /// Saves history as CSV (asks where).
+    public var exportCSV: (CSVKind) -> Void = { _ in }
     public init(openSettings: @escaping () -> Void = {}, quit: @escaping () -> Void = {},
                 quitApp: @escaping (String) -> Void = { _ in }, boost: @escaping (Int?) -> Void = { _ in },
-                openReport: @escaping () -> Void = {}) {
+                openReport: @escaping () -> Void = {}, keyboardLightOff: @escaping () -> Void = {},
+                topUp: @escaping (Int, Date) -> Void = { _, _ in }, openDashboard: @escaping () -> Void = {}) {
         self.openSettings = openSettings; self.quit = quit; self.quitApp = quitApp; self.boost = boost
-        self.openReport = openReport
+        self.openReport = openReport; self.keyboardLightOff = keyboardLightOff; self.topUp = topUp
+        self.openDashboard = openDashboard
+    }
+
+    func perform(_ a: Insight.Action) {
+        switch a {
+        case .quitApp(let name): quitApp(name)
+        case .keyboardLightOff: keyboardLightOff()
+        case .topUp(let target, let until): topUp(target, until)
+        }
     }
 }
 
@@ -40,9 +59,10 @@ public struct PopoverView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Header(state: state)
+            Header(state: state, expand: actions.openDashboard)
             PowerTiles(state: state)
             if let b = state.breakdown { BreakdownBar(breakdown: b) }
+            if !state.devices.isEmpty { DeviceStrip(devices: state.devices) }
             TabBar(tab: $tab)
             // Fixed height: switching tabs or new insights must not resize the
             // menu bar window (that's what made it jump).
@@ -66,7 +86,7 @@ extension PopoverView {
             switch tab {
             case .insights:
                 if state.isPro {
-                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3)), quitApp: actions.quitApp) }
+                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3)), perform: actions.perform) }
                     PredictionList(state: state, boost: actions.boost)
                     if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
                         HStack(spacing: 10) {
@@ -93,6 +113,9 @@ extension PopoverView {
                 }
             case .history:
                 HistoryChart(points: state.history, limit: state.effectiveLimit < 100 ? state.effectiveLimit : nil)
+                if state.isPro, let diff = state.todayDiff {
+                    TodayDiffCard(diff: diff)
+                }
                 Button(action: actions.openReport) {
                     Label("Open Battery Report: weekly patterns and charging habits", systemImage: "chart.bar.doc.horizontal")
                         .font(.callout)
@@ -132,6 +155,7 @@ struct TabBar: View {
 
 struct Header: View {
     let state: DashboardState
+    var expand: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -143,6 +167,10 @@ struct Header: View {
                 Label(modeLabel, systemImage: modeIcon)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(modeColor)
+                if let expand {
+                    FooterButton(icon: "arrow.up.left.and.arrow.down.right", help: "Open the full Stamina window", action: expand)
+                        .padding(.leading, 2)
+                }
             }
             ChargeBar(percent: state.battery?.percent ?? 0, limit: effectiveLimit, color: modeColor)
             Text(state.statusLine)
@@ -230,7 +258,8 @@ struct PowerTiles: View {
     }
 
     var chargerValue: String {
-        guard state.battery?.externalConnected == true else { return "—" }
+        guard state.isPluggedIn else { return "—" }
+        if state.helper?.adapterCut == true { return "Paused" }
         let now = Format.watts(state.adapterWatts)
         if let rated = state.battery?.adapter?.watts, let w = state.adapterWatts {
             return String(format: "%.1f / %d W", w, rated)
@@ -377,7 +406,7 @@ struct PredictionList: View {
     var rows: [Row] {
         var out: [Row] = []
         if let t = state.timeLeft {
-            let plugged = state.battery?.externalConnected == true
+            let plugged = state.isPluggedIn
             let range = "\(Format.hours(t.low))–\(Format.hours(t.high))"
             out.append(Row(icon: "hourglass",
                            title: plugged ? "Unplugged now: about \(Format.minutes(t.minutes))"
@@ -404,7 +433,7 @@ struct PredictionList: View {
 
 struct InsightList: View {
     let insights: [Insight]
-    var quitApp: (String) -> Void = { _ in }
+    var perform: (Insight.Action) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -417,8 +446,8 @@ struct InsightList: View {
                         Text(i.title).font(.callout.weight(.medium))
                         Text(i.detail).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        if case .quitApp(let name)? = i.action {
-                            ActionButton(title: "Quit \(name)", color: color(i.severity)) { quitApp(name) }
+                        if let a = i.action {
+                            ActionButton(title: title(a), color: color(i.severity)) { perform(a) }
                                 .padding(.top, 3)
                         }
                     }
@@ -427,6 +456,14 @@ struct InsightList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(color(i.severity).opacity(0.08)))
             }
+        }
+    }
+
+    func title(_ a: Insight.Action) -> String {
+        switch a {
+        case .quitApp(let name): "Quit \(name)"
+        case .keyboardLightOff: "Turn off keyboard light"
+        case .topUp(let t, _): "Charge to \(t)%"
         }
     }
 
@@ -605,6 +642,7 @@ struct AppIcon: View {
 
 struct AwakeList: View {
     let assertions: [PowerAssertion]
+    var showTitle = true
 
     struct Group { let name: String; let display: Bool; let reasons: String }
 
@@ -627,7 +665,7 @@ struct AwakeList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SectionTitle("Keeping your Mac awake")
+            if showTitle { SectionTitle("Keeping your Mac awake") }
             ForEach(Self.group(assertions), id: \.name) { g in
                 HStack(spacing: 6) {
                     Image(systemName: g.display ? "display" : "moon.zzz")

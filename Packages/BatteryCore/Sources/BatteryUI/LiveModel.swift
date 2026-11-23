@@ -16,9 +16,17 @@ public final class LiveModel {
     public private(set) var state = DashboardState()
 
     public var popoverOpen = false {
-        didSet {
-            guard popoverOpen != oldValue else { return }
-            if popoverOpen {
+        didSet { if popoverOpen != oldValue { lookingChanged(wasLooking: oldValue || windowOpen) } }
+    }
+    /// The full Stamina window is open (samples like the popover).
+    public var windowOpen = false {
+        didSet { if windowOpen != oldValue { lookingChanged(wasLooking: oldValue || popoverOpen) } }
+    }
+    private var looking: Bool { popoverOpen || windowOpen }
+
+    private func lookingChanged(wasLooking: Bool) {
+        if looking != wasLooking {
+            if looking {
                 liveSampler = ProcessSampler()
                 _ = liveSampler?.next()
                 refreshSlowData()
@@ -27,9 +35,9 @@ public final class LiveModel {
                 state.liveApps = []
                 smoothedWatts = [:]
             }
-            schedule()
-            tick()
         }
+        schedule()
+        tick()
     }
 
     private let recorder: Recorder?
@@ -45,6 +53,7 @@ public final class LiveModel {
     private var recentAppWatts = 0.0
     private var smoothedWatts: [String: Double] = [:]
     private var reportBuilt = Date.distantPast
+    private var weekAppsBuilt = Date.distantPast
     private var planChecked = (at: Date.distantPast, pro: false)
 
     /// Licence check, cached for a minute (it reads a file).
@@ -90,7 +99,7 @@ public final class LiveModel {
 
     private func willSleep() {
         guard let b = try? BatteryReader().snapshot() else { return }
-        sleepStart = (Date(), b.percent, b.externalConnected)
+        sleepStart = (Date(), b.percent, b.externalConnected || state.isPluggedIn)
     }
 
     private func didWake() {
@@ -106,7 +115,7 @@ public final class LiveModel {
 
     private func schedule() {
         timer?.invalidate()
-        let interval = popoverOpen ? Self.foregroundInterval : Self.backgroundInterval
+        let interval = looking ? Self.foregroundInterval : Self.backgroundInterval
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -134,11 +143,12 @@ public final class LiveModel {
         state = s
 
         // History, 24 h totals and the charge limit change slowly.
-        if wrote || popoverOpen && Date().timeIntervalSince(lastSlowRefresh) > 30 {
+        if wrote || looking && Date().timeIntervalSince(lastSlowRefresh) > 30 {
             refreshSlowData()
         }
         publishWidget()
         Notifier.shared.check(state, isPro: isPro)
+        if state.battery != nil { KeyboardAutomation.shared.update(onBattery: !state.isPluggedIn, allowed: isPro) }
         if Date().timeIntervalSince(lastRollUp) > 3600 {
             lastRollUp = Date()
             try? recorder.store.rollUp(before: Date().addingTimeInterval(-48 * 3600))
@@ -235,10 +245,28 @@ public final class LiveModel {
             s.history = samples.map {
                 .init(time: $0.time, percent: $0.percent, charging: $0.isCharging, systemWatts: $0.systemWatts)
             }
+            let peak = samples.compactMap(\.adapterWatts).max()
+            s.chargerCheck = s.isPluggedIn
+                ? ChargerCheck.evaluate(adapter: s.battery?.adapter, systemWatts: s.systemWatts,
+                                        peakAdapterWatts: peak.flatMap { $0 > 1 ? $0 : nil },
+                                        adapterCut: s.helper?.adapterCut ?? false)
+                : nil
         }
-        if let totals = try? store.topApps(since: since, limit: 8) {
+        s.devices = DeviceBatteries.merge(hid: DeviceBatteries.readHID(), bluetooth: bluetoothDevices)
+        if looking, Date().timeIntervalSince(bluetoothRead) > 300 { readBluetoothDevices() }
+        if let totals = try? store.topApps(since: since, limit: 25) {
             let span = max(60, Date().timeIntervalSince(s.history.first?.time ?? since))
-            s.dayApps = totals.map { .init(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span) }
+            s.dayApps = totals.map { .init(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span,
+                                           energyWh: $0.joules / 3600) }
+        }
+        if looking, Date().timeIntervalSince(weekAppsBuilt) > 600 || s.weekApps.isEmpty {
+            weekAppsBuilt = Date()
+            let weekStart = Date().addingTimeInterval(-7 * 86_400)
+            let first = max(weekStart, ((try? store.earliestTime()) ?? nil) ?? weekStart)
+            let span = max(60, Date().timeIntervalSince(first))
+            s.weekApps = ((try? store.topApps(since: weekStart, limit: 25)) ?? []).map {
+                .init(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span, energyWh: $0.joules / 3600)
+            }
         }
         // Only apps the user recognises; daemons hold short internal assertions.
         s.keepingAwake = SystemStateReader.assertions().filter {
@@ -291,10 +319,13 @@ public final class LiveModel {
         i.lowPowerMode = s.system?.lowPowerMode ?? false
         i.adapterCutByHelper = s.helper?.adapterCut ?? false
         i.keepingAwake = s.keepingAwake
+        i.keyboard = KeyboardBacklight.shared.read()
+        i.events = CalendarReader.shared.upcoming(now: now)
 
         let window: TimeInterval = 600
-        i.recentApps = ((try? store.topApps(from: now.addingTimeInterval(-window), to: now, limit: 5)) ?? [])
-            .map { .init(name: $0.app, watts: $0.joules / window) }
+        let recent = (try? store.topApps(from: now.addingTimeInterval(-window), to: now, limit: 15)) ?? []
+        s.recentApps = recent.map { .init(name: $0.app, watts: $0.joules / window) }
+        i.recentApps = recent.prefix(5).map { .init(name: $0.app, watts: $0.joules / window) }
 
         i.todayApps = (try? store.topApps(from: today, to: now, limit: 15)) ?? []
         let first = (try? store.earliestTime()) ?? now
@@ -320,6 +351,21 @@ public final class LiveModel {
         }
         i.report = s.report
 
+        // What's different today: today vs the previous week, per awake hour.
+        if now.timeIntervalSince(todayDiffBuilt) > 600 || s.todayDiff == nil {
+            todayDiffBuilt = now
+            var d = TodayDiffBuilder.Input()
+            let hours = (try? store.hourDetails(since: weekAgo)) ?? []
+            d.todayHours = hours.filter { $0.start >= today }
+            d.baselineHours = hours.filter { $0.start < today }
+            d.todayApps = i.todayApps
+            d.baselineApps = (try? store.topApps(from: weekAgo, to: today, limit: 30)) ?? []
+            let sleeps = (try? store.sleepSessions(since: now.addingTimeInterval(-14 * 86_400))) ?? []
+            d.lastSleep = sleeps.last
+            d.earlierSleeps = Array(sleeps.dropLast())
+            s.todayDiff = TodayDiffBuilder.build(d)
+        }
+
         // Real apps (with a bundle) drawing power but showing no windows.
         let windowed = WindowList.appsWithWindows()
         i.backgroundApps = i.recentApps.filter { app in
@@ -331,6 +377,51 @@ public final class LiveModel {
         recentAppWatts = i.recentApps.reduce(0) { $0 + $1.watts }
         let appWatts = s.liveApps.isEmpty ? recentAppWatts : s.liveApps.reduce(0) { $0 + $1.watts }
         s.breakdown = InsightEngine.breakdown(i, liveAppWatts: appWatts)
+    }
+
+    private var todayDiffBuilt = Date.distantPast
+
+    // MARK: Accessories
+
+    private var bluetoothDevices: [DeviceBattery] = []
+    private var bluetoothRead = Date.distantPast
+
+    /// `system_profiler` takes a second or two, so it runs off the main thread
+    /// and only while someone is looking.
+    private func readBluetoothDevices() {
+        bluetoothRead = Date()
+        Task.detached(priority: .utility) {
+            let found = DeviceBatteries.readBluetooth()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.bluetoothDevices = found
+                self.state.devices = DeviceBatteries.merge(hid: DeviceBatteries.readHID(), bluetooth: found)
+            }
+        }
+    }
+
+    // MARK: App detail and export
+
+    /// One app's last week, for its detail page.
+    public func appDetail(_ name: String) -> AppDetail? {
+        guard let store = recorder?.store else { return nil }
+        let now = Date()
+        let since = Calendar.current.startOfDay(for: now).addingTimeInterval(-6 * 86_400)
+        guard let hours = try? store.appHours(name, since: since) else { return nil }
+        let all = ((try? store.topApps(since: since, limit: 500)) ?? []).reduce(0) { $0 + $1.joules }
+        return AppDetail.build(name: name, hours: hours, context: (try? store.hourDetails(since: since)) ?? [],
+                               allAppsJoules: all, now: now)
+    }
+
+    /// History as CSV text.
+    public func exportCSV(_ kind: CSVKind) -> String? {
+        guard let store = recorder?.store else { return nil }
+        switch kind {
+        case .minutes: return (try? store.samples(since: .distantPast)).map(CSVExport.samples)
+        case .hours: return (try? store.hourDetails(since: .distantPast)).map(CSVExport.hours)
+        case .apps:
+            return (try? store.topApps(since: Date().addingTimeInterval(-30 * 86_400), limit: 500)).map(CSVExport.apps)
+        }
     }
 
     private static var bundleCache: [String: String?] = [:]
@@ -352,7 +443,11 @@ public final class LiveModel {
         var next: [String: Double] = [:]
         let out = rows.map { r -> DashboardState.AppRow in
             var r = r
-            if let prev = smoothedWatts[r.name] { r.watts = prev * 0.6 + r.watts * 0.4 }
+            if let prev = smoothedWatts[r.name] {
+                let w = prev * 0.6 + r.watts * 0.4
+                r.gpuWatts *= r.watts > 0 ? w / r.watts : 0
+                r.watts = w
+            }
             next[r.name] = r.watts
             return r
         }
@@ -362,17 +457,20 @@ public final class LiveModel {
 
     static func rows(_ apps: [AppUsage]) -> [DashboardState.AppRow] {
         var merged: [String: DashboardState.AppRow] = [:]
-        for a in apps {
+        let me = getpid()
+        // Leave Stamina out of the live list: while its own window is open it's mostly measuring itself.
+        for a in apps where !a.pids.contains(me) {
             var r = merged[a.name] ?? .init(name: a.name, bundlePath: a.bundlePath, watts: 0)
             r.watts += a.watts ?? 0
             r.cpuPercent += a.cpuPercent
+            r.gpuWatts += a.gpuWatts
             if r.bundlePath == nil { r.bundlePath = a.bundlePath }
             merged[a.name] = r
         }
         return merged.values
             .filter { $0.watts > 0.005 || $0.cpuPercent > 0.5 }
             .sorted { $0.watts > $1.watts }
-            .prefix(8)
+            .prefix(25)
             .map { $0 }
     }
 }

@@ -11,9 +11,15 @@ public struct DashboardState: Sendable, Equatable {
         public var bundlePath: String?
         public var watts: Double
         public var cpuPercent: Double
+        /// The GPU part of `watts`.
+        public var gpuWatts: Double = 0
+        /// Total energy over the range (24 h / 7 days lists).
+        public var energyWh: Double?
 
-        public init(name: String, bundlePath: String? = nil, watts: Double, cpuPercent: Double = 0) {
+        public init(name: String, bundlePath: String? = nil, watts: Double, cpuPercent: Double = 0,
+                    gpuWatts: Double = 0, energyWh: Double? = nil) {
             self.name = name; self.bundlePath = bundlePath; self.watts = watts; self.cpuPercent = cpuPercent
+            self.gpuWatts = gpuWatts; self.energyWh = energyWh
         }
     }
 
@@ -33,6 +39,7 @@ public struct DashboardState: Sendable, Equatable {
     public var chargeLimit: NativeChargeLimit?
     public var liveApps: [AppRow] = []
     public var dayApps: [AppRow] = []          // average watts over the last 24 h
+    public var weekApps: [AppRow] = []         // average watts over the last 7 days
     public var keepingAwake: [PowerAssertion] = []
     public var system: SystemState?
     public var history: [HistoryPoint] = []
@@ -47,6 +54,14 @@ public struct DashboardState: Sendable, Equatable {
     public var healthForecast: HealthForecast?
     /// Two-week patterns for the Battery Report window.
     public var report: BatteryReport?
+    /// Today compared with the previous week.
+    public var todayDiff: TodayDiff?
+    /// Plain-language verdict on the charger and cable, when plugged in.
+    public var chargerCheck: ChargerCheck?
+    /// Mouse, keyboard, AirPods and other accessories with a battery.
+    public var devices: [DeviceBattery] = []
+    /// Average watts per app over the last 10 minutes (for app alerts).
+    public var recentApps: [AppRow] = []
     /// Pro or trial unlocks insights and predictions.
     public var isPro = true
     public var planLabel: String?
@@ -72,10 +87,17 @@ public struct DashboardState: Sendable, Equatable {
 
     public enum PowerMode: Equatable { case charging, onBattery, holding, full, sailing }
 
+    /// Charger attached. While the helper cuts the charger macOS reports it as
+    /// disconnected, so trust the helper's own presence check then.
+    public var isPluggedIn: Bool {
+        if battery?.externalConnected == true { return true }
+        return helper?.adapterCut == true && helper?.pluggedIn == true
+    }
+
     public var mode: PowerMode {
         guard let b = battery else { return .onBattery }
+        if helper?.adapterCut == true && isPluggedIn { return .sailing }
         if !b.externalConnected { return .onBattery }
-        if helper?.adapterCut == true { return .sailing }
         if b.isCharging { return .charging }
         if b.isFullyCharged || b.percent >= 100 { return .full }
         return .holding
@@ -100,6 +122,26 @@ public struct DashboardState: Sendable, Equatable {
             return "Plugged in · not charging"
         case .full:
             return "Plugged in · fully charged"
+        }
+    }
+}
+
+/// What to export as CSV.
+public enum CSVKind: String, CaseIterable, Identifiable, Sendable {
+    case minutes, hours, apps
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .minutes: "Minute by minute (last 2 days)"
+        case .hours: "Hour by hour (all history)"
+        case .apps: "Energy by app (last 30 days)"
+        }
+    }
+    public var fileName: String {
+        switch self {
+        case .minutes: "stamina-minutes.csv"
+        case .hours: "stamina-hours.csv"
+        case .apps: "stamina-apps.csv"
         }
     }
 }

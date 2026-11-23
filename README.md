@@ -49,13 +49,18 @@
 | | Free | Pro |
 |---|:---:|:---:|
 | Charge limit with a resting range | ✓ | ✓ |
+| Menu bar battery showing the real level, your limit and charging state | ✓ | ✓ |
 | Live power, health, cycle count, temperature | ✓ | ✓ |
 | Top apps by energy (%/h and watts) | ✓ | ✓ |
 | Low Power Mode automation | ✓ | ✓ |
 | Low-battery and limit alerts | ✓ | ✓ |
+| `stamina` command for Terminal | ✓ | ✓ |
 | Insights with one-tap fixes (runaway apps, background apps, brightness, sleep drain) | | ✓ |
 | Battery Report: weekly drain heatmap, charging habits, charge sessions, energy share, health trend | | ✓ |
 | Time-left prediction, charging advice, health forecast | | ✓ |
+| Today vs usual: what changed when the battery drains faster | | ✓ |
+| Calendar advice: a full charge before trips and long days | | ✓ |
+| Keyboard light off or dimmed on battery | | ✓ |
 | Heat protection, calibration, scheduled and one-tap top-ups | | ✓ |
 | Run on battery while plugged in, MagSafe light control | | ✓ |
 | Desktop widgets and Shortcuts actions | | ✓ |
@@ -89,6 +94,7 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 | `Packages/BatteryCore/Sources/ChargeControl` | Charge config and the pure charge policy |
 | `Packages/BatteryCore/Sources/batteryhelper` | Privileged helper daemon |
 | `Packages/BatteryCore/Sources/Licensing`, `licensetool` | Ed25519 license keys and the issuing tool |
+| `Packages/BatteryCore/Sources/stamina` | The `stamina` command-line tool (shipped in the app) |
 | `Packages/BatteryCore/Sources/btdiag` | Diagnostics CLI for SMC, IOReport and the helper |
 | `Packages/BatteryCore/Sources/uipreview` | Renders UI states to PNG without Xcode |
 | `Tools/` | Icon and diagram generators, helper install, embed/sign, release, Sparkle scripts |
@@ -108,6 +114,7 @@ make test             # run the test suite
 make previews         # render every UI state to previews/*.png
 make icon             # regenerate the app icon and website logo renders
 make release          # Developer ID build, notarize, staple (see docs/LAUNCH.md)
+Tools/package.sh      # DMG + Sparkle appcast into website/, then push to publish
 ```
 
 Diagnostics:

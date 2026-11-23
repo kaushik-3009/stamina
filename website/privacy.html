@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: Stamina</title>
+<meta name="description" content="Stamina keeps your battery history on your Mac. No account, no analytics, nothing uploaded.">
+<link rel="canonical" href="https://stamina-mac.vercel.app/privacy">
+<meta name="theme-color" content="#060912">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="stylesheet" href="css/page.css">
+</head>
+<body>
+<div class="glow"></div>
+<nav><div class="wrap">
+  <a class="brand" href="/"><img src="img/logo.svg" alt="" width="30" height="30">Stamina</a>
+  <a class="back" href="/">← Back to the site</a>
+</div></nav>
+
+<main class="wrap narrow prose">
+  <h1>Privacy</h1>
+  <p class="lede">Stamina keeps everything on your Mac. There is no account, no analytics and no tracking, and nothing you do in the app is uploaded.</p>
+  <p class="meta">Last updated 22 November 2026</p>
+
+  <h2>What the app stores</h2>
+  <p>To show history, patterns and predictions, Stamina records battery level, power use, charger details, screen brightness and how much energy each app uses.
+     This lives in a small database in <code>~/Library/Application Support/Stamina</code> on your Mac. Detailed minute-by-minute records are summarised
+     into hourly totals after two days. Deleting that folder removes all of it.</p>
+  <p>Charge settings are kept in <code>/Library/Application Support/Stamina</code> so the charge helper can read them.</p>
+
+  <h2>Calendar</h2>
+  <p>Calendar advice is off unless you turn it on. When it is on, Stamina reads the titles, times and locations of your next day of events to suggest a full
+     charge before trips and long days. Events are read on your Mac and are never stored or sent anywhere.</p>
+
+  <h2>What goes over the network</h2>
+  <ul>
+    <li><b>Update checks.</b> Once a day the app downloads <code>stamina-mac.vercel.app/appcast.xml</code> to see whether a new version exists.
+        Like any web request, this reveals your IP address and app version to the host. No usage data is sent.</li>
+    <li><b>Licence keys</b> are checked offline. Entering a key sends nothing.</li>
+  </ul>
+  <p>That is the complete list.</p>
+
+  <h2>This website</h2>
+  <p>The site has no cookies, analytics or third-party scripts. It is hosted on Vercel, which keeps standard server logs (such as IP addresses) for security
+     and operations under <a class="link" href="https://vercel.com/legal/privacy-policy">its own privacy policy</a>.</p>
+
+  <h2>Purchases</h2>
+  <p>When Pro goes on sale, payment will be handled by a payment provider, which will receive the details needed for the purchase. This page will be updated
+     to name it before that happens.</p>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 Stamina</span>
+  <span><a href="/download">Download</a></span>
+</div></footer>
+</body>
+</html>

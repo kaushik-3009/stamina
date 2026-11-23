@@ -20,10 +20,10 @@ public enum HelperConstants {
     /// Developer ID team, which can't be forged.
     #if RELEASE
     public static let clientRequirement =
-        #"anchor apple generic and certificate leaf[subject.OU] = ""# + ReleaseConfig.teamID + #"" and (identifier "app.getstamina.mac" or identifier "app.getstamina.btdiag")"#
+        #"anchor apple generic and certificate leaf[subject.OU] = ""# + ReleaseConfig.teamID + #"" and (identifier "app.getstamina.mac" or identifier "app.getstamina.btdiag" or identifier "app.getstamina.cli")"#
     #else
     public static let clientRequirement =
-        #"identifier "app.getstamina.mac" or identifier "app.getstamina.btdiag""#
+        #"identifier "app.getstamina.mac" or identifier "app.getstamina.btdiag" or identifier "app.getstamina.cli""#
     #endif
 
     public static func interface() -> NSXPCInterface {

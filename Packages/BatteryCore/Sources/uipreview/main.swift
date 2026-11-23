@@ -37,6 +37,11 @@ func main() {
         model.tick()
         render(PopoverView(state: model.state), dark: false, to: out.appendingPathComponent("live.png"))
         render(PopoverView(state: model.state, tab: .apps), dark: false, to: out.appendingPathComponent("live-apps.png"))
+        model.windowOpen = true
+        Thread.sleep(forTimeInterval: 3)
+        model.tick()
+        render(DashboardSectionContent(section: .apps, state: model.state).frame(width: 840), dark: false,
+               to: out.appendingPathComponent("live-window-apps.png"))
         return
     }
 
@@ -50,6 +55,24 @@ func main() {
                dark: false, to: out.appendingPathComponent("onboarding-\(step).png"))
     }
 
+    render(DashboardSectionContent(section: .battery, state: Fixtures.windowCharging).frame(width: 840), dark: false,
+           to: out.appendingPathComponent("window-battery-plugged.png"))
+    if let chrome = Fixtures.window.liveApps.first(where: { $0.name == "Google Chrome" }) ?? Fixtures.window.liveApps.first {
+        for dark in [false, true] {
+            render(AppDetailView(app: chrome, detail: Fixtures.appDetail, fullWh: 52.6), dark: dark,
+                   to: out.appendingPathComponent("window-app-detail\(dark ? "-dark" : "").png"))
+        }
+    }
+    let shareState = Fixtures.windowCharging
+    if let png = ReportImage.png(shareState) { try? png.write(to: out.appendingPathComponent("report-share.png")) }
+
+    for section in [DashboardSection.overview, .apps, .history, .battery] {
+        for dark in [false, true] where !dark || section == .overview {
+            render(DashboardSectionContent(section: section, state: Fixtures.window).frame(width: 840), dark: dark,
+                   to: out.appendingPathComponent("window-\(section.id.lowercased())\(dark ? "-dark" : "").png"))
+        }
+    }
+
     for (name, state) in Fixtures.all {
         for dark in [false, true] {
             render(PopoverView(state: state).tall(), dark: dark,
@@ -59,7 +82,7 @@ func main() {
                        to: out.appendingPathComponent("popover-\(name)-apps.png"))
                 render(PopoverView(state: state, initialAppRange: .day, tab: .apps), dark: false,
                        to: out.appendingPathComponent("popover-\(name)-apps-24h.png"))
-                render(PopoverView(state: state, tab: .history), dark: false,
+                render(PopoverView(state: state, tab: .history).tall(), dark: false,
                        to: out.appendingPathComponent("popover-\(name)-history.png"))
             }
         }
@@ -75,6 +98,39 @@ func main() {
             }
             render(ReportContent(state: st, isPro: false).frame(width: 720), dark: false,
                    to: out.appendingPathComponent("report-free.png"))
+        }
+        if name == "on-battery", let d = state.todayDiff {
+            render(TodayDiffCard(diff: d).frame(width: 340).padding(10), dark: false,
+                   to: out.appendingPathComponent("today-diff.png"))
+        }
+        if name == "on-battery" {
+            let keys: [(String, MenuBarGlyph.Key)] = [
+                ("62% on battery", .init(percent: 62, limit: nil, badge: .none, low: false)),
+                ("47% charging to 80", .init(percent: 47, limit: 80, badge: .charging, low: false)),
+                ("80% held at limit", .init(percent: 80, limit: 80, badge: .paused, low: false)),
+                ("78% resting", .init(percent: 78, limit: 80, badge: .paused, low: false)),
+                ("100% full", .init(percent: 100, limit: nil, badge: .paused, low: false)),
+                ("8% low", .init(percent: 8, limit: nil, badge: .none, low: true)),
+                ("15% charging", .init(percent: 15, limit: nil, badge: .charging, low: false)),
+                ("inside 62", .init(percent: 62, limit: nil, badge: .none, low: false, inside: true)),
+                ("inside 47 ⚡", .init(percent: 47, limit: 80, badge: .charging, low: false, inside: true)),
+                ("inside 80 plug", .init(percent: 80, limit: 80, badge: .paused, low: false, inside: true)),
+                ("inside 100", .init(percent: 100, limit: nil, badge: .none, low: false, inside: true)),
+                ("inside 8", .init(percent: 8, limit: nil, badge: .none, low: true, inside: true)),
+            ]
+            for dark in [true, false] {
+                let sheet = HStack(spacing: 18) {
+                    ForEach(keys, id: \.0) { k in
+                        VStack(spacing: 6) {
+                            let img = MenuBarGlyph.image(k.1)
+                            Image(nsImage: img).resizable().renderingMode(k.1.low ? .original : .template)
+                                .frame(width: img.size.width * 3, height: img.size.height * 3)
+                            Text(k.0).font(.system(size: 9)).foregroundStyle(.secondary)
+                        }
+                    }
+                }.padding(12)
+                render(sheet, dark: dark, to: out.appendingPathComponent("menubar-glyphs\(dark ? "-dark" : "").png"))
+            }
         }
         for style in MenuBarStyle.allCases where name == "on-battery" || name == "charging" {
             render(MenuBarLabel(state: state, style: style).padding(4), dark: true,

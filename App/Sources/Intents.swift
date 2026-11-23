@@ -103,6 +103,85 @@ struct DischargeIntent: AppIntent {
     }
 }
 
+struct ChargeFullOnceIntent: AppIntent {
+    static let title: LocalizedStringResource = "Charge to 100% Once"
+    static let description = IntentDescription("Lets the battery charge to 100% for a while, then goes back to your usual limit. Good before a trip.")
+
+    @Parameter(title: "For how many hours", default: 12, inclusiveRange: (1, 48))
+    var hours: Int
+
+    static var parameterSummary: some ParameterSummary { Summary("Charge to 100% for the next \(\.$hours) hours") }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        _ = try await ChargeControlBridge.update {
+            $0.boost = .init(target: 100, until: Date().addingTimeInterval(Double(hours) * 3600))
+        }
+        return .result(dialog: "Charging to 100% for the next \(hours) hours, then back to your limit.")
+    }
+}
+
+struct GetTimeRemainingIntent: AppIntent {
+    static let title: LocalizedStringResource = "Get Battery Time Remaining"
+    static let description = IntentDescription("Returns the minutes of battery left, or the minutes until full while charging.")
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
+        guard let b = try? BatteryReader().snapshot() else { throw StaminaIntentError.noBattery }
+        if !b.externalConnected, let m = b.timeToEmpty {
+            return .result(value: m, dialog: "About \(GetBatteryStatusIntent.duration(m)) of battery left.")
+        }
+        if b.isCharging, let m = b.timeToFull {
+            return .result(value: m, dialog: "Full in about \(GetBatteryStatusIntent.duration(m)).")
+        }
+        return .result(value: 0, dialog: b.externalConnected ? "Plugged in at \(b.percent)%." : "Still estimating.")
+    }
+}
+
+struct GetBatteryHealthIntent: AppIntent {
+    static let title: LocalizedStringResource = "Get Battery Health"
+    static let description = IntentDescription("Returns battery health (percent of original capacity) and the cycle count.")
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
+        guard let b = try? BatteryReader().snapshot() else { throw StaminaIntentError.noBattery }
+        let h = Int(((b.health ?? 1) * 100).rounded())
+        return .result(value: h, dialog: "Battery health is \(h)% after \(b.cycleCount) cycles.")
+    }
+}
+
+struct SetHeatProtectionIntent: AppIntent {
+    static let title: LocalizedStringResource = "Set Heat Protection"
+    static let description = IntentDescription("Pauses charging while the battery is hot. Stamina Pro.")
+
+    @Parameter(title: "On", default: true)
+    var on: Bool
+    @Parameter(title: "Pause at (°C)", default: 40, inclusiveRange: (30, 50))
+    var celsius: Int
+
+    static var parameterSummary: some ParameterSummary {
+        When(\.$on, .equalTo, true) {
+            Summary("Turn heat protection \(\.$on) at \(\.$celsius) °C")
+        } otherwise: {
+            Summary("Turn heat protection \(\.$on)")
+        }
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try ChargeControlBridge.requirePro(.heatProtection)
+        _ = try await ChargeControlBridge.update { $0.heatLimit = on ? celsius : nil }
+        return .result(dialog: on ? "Charging pauses when the battery reaches \(celsius) °C." : "Heat protection is off.")
+    }
+}
+
+struct StartCalibrationIntent: AppIntent {
+    static let title: LocalizedStringResource = "Calibrate Battery"
+    static let description = IntentDescription("Runs one full cycle (down to 15%, up to 100%, rest an hour) so the percentage stays accurate. Keep the charger plugged in. Stamina Pro.")
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try ChargeControlBridge.requirePro(.calibration)
+        _ = try await ChargeControlBridge.update { $0.calibration = .init() }
+        return .result(dialog: "Calibration started. Leave the charger plugged in; it takes a few hours.")
+    }
+}
+
 enum MagSafeLight: String, AppEnum {
     case on, off
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "MagSafe Light"
@@ -138,6 +217,15 @@ struct StaminaShortcuts: AppShortcutsProvider {
         AppShortcut(intent: ChargeToFullIntent(),
                     phrases: ["Charge to full with \(.applicationName)", "\(.applicationName) charge to 100%"],
                     shortTitle: "Charge to Full", systemImageName: "battery.100percent.bolt")
+        AppShortcut(intent: ChargeFullOnceIntent(),
+                    phrases: ["Charge to full once with \(.applicationName)", "\(.applicationName) charge for a trip"],
+                    shortTitle: "Charge to 100% Once", systemImageName: "airplane.departure")
+        AppShortcut(intent: GetTimeRemainingIntent(),
+                    phrases: ["How much battery time is left in \(.applicationName)"],
+                    shortTitle: "Time Remaining", systemImageName: "hourglass")
+        AppShortcut(intent: GetBatteryHealthIntent(),
+                    phrases: ["What's my battery health in \(.applicationName)"],
+                    shortTitle: "Battery Health", systemImageName: "heart")
         AppShortcut(intent: DischargeIntent(),
                     phrases: ["Discharge battery with \(.applicationName)"],
                     shortTitle: "Discharge", systemImageName: "arrow.down.to.line")
