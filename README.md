@@ -18,6 +18,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/kaushik-3009/stamina/releases/latest"><b>Download the latest release</b></a> ·
+  <a href="https://stamina-mac.vercel.app">Website</a>
+</p>
+
+<p align="center">
   <a href="https://stamina-mac.vercel.app"><b>Website</b></a> &nbsp;·&nbsp;
   <a href="#features">Features</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
