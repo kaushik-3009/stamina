@@ -134,7 +134,7 @@
   .btn.sm .cells i { height: 11px; width: 4px; }
 
   /* Hero */
-  .hero { display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px; align-items: center; padding-block: 80px 110px; min-height: calc(100vh - 64px); }
+  .hero { display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px; align-items: center; padding-block: clamp(48px, 8vh, 96px) 120px; }
   .eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 999px; font-size: 13.5px;
              border: 1px solid var(--line); background: var(--card); color: var(--muted); margin-bottom: 26px; }
   .eyebrow b { color: var(--fg); font-weight: 600; }
