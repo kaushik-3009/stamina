@@ -3,6 +3,17 @@
     <channel>
         <title>Stamina</title>
         <item>
+            <title>0.9.3</title>
+            <pubDate>Wed, 25 Nov 2026 00:49:44 -0500</pubDate>
+            <link>https://stamina-mac.vercel.app</link>
+            <sparkle:version>5</sparkle:version>
+            <sparkle:shortVersionString>0.9.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <sparkle:releaseNotesLink>https://stamina-mac.vercel.app/releases/Stamina-0.9.3.html</sparkle:releaseNotesLink>
+            <enclosure url="https://stamina-mac.vercel.app/releases/Stamina-0.9.3.dmg" length="4882234" type="application/octet-stream" sparkle:edSignature="Bc0mFL/ofaIdOG0dnqLqxSm5EYCjxINNoW4czOycm2ENBLFaF/lUTqulnFoTfXGsMJ5zSk9IdRWVcT4+0lEdCQ=="/>
+        </item>
+        <item>
             <title>0.9.2</title>
             <pubDate>Wed, 25 Nov 2026 00:11:10 -0500</pubDate>
             <link>https://stamina-mac.vercel.app</link>
@@ -23,17 +34,6 @@
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <sparkle:releaseNotesLink>https://stamina-mac.vercel.app/releases/Stamina-0.9.1.html</sparkle:releaseNotesLink>
             <enclosure url="https://stamina-mac.vercel.app/releases/Stamina-0.9.1.dmg" length="4762322" type="application/octet-stream" sparkle:edSignature="CggPNlfc4UI9ilIF/UzIa8nutFlYE3YfUqqa2PHHjaza3G6uyZXjA2WuZp7JLMqUZjXhczdjdcZiRHEzSSAgAg=="/>
-        </item>
-        <item>
-            <title>0.9.0</title>
-            <pubDate>Sun, 22 Nov 2026 20:09:52 -0500</pubDate>
-            <link>https://stamina-mac.vercel.app</link>
-            <sparkle:version>2</sparkle:version>
-            <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <sparkle:releaseNotesLink>https://stamina-mac.vercel.app/releases/Stamina-0.9.0.html</sparkle:releaseNotesLink>
-            <enclosure url="https://stamina-mac.vercel.app/releases/Stamina-0.9.0.dmg" length="4718337" type="application/octet-stream" sparkle:edSignature="tH9GAP8gRdTwiAjmwCTBRXo1U1/u6+awoQshnQIYjDuxAJxyZWjX9dYW7dPEuTppwipf9+HToA8XgUbx7YPNDw=="/>
         </item>
     </channel>
 </rss>

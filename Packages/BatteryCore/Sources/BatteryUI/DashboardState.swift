@@ -58,6 +58,12 @@ public struct DashboardState: Sendable, Equatable {
     public var todayDiff: TodayDiff?
     /// Plain-language verdict on the charger and cable, when plugged in.
     public var chargerCheck: ChargerCheck?
+    /// What the charge limit did over the last 30 days.
+    public var limitSavings: LimitSavings?
+    /// Days since Stamina started recording.
+    public var historyDays: Double = 0
+    /// The last seven days in one glance (after a week of history).
+    public var weeklyDigest: WeeklyDigest?
     /// Mouse, keyboard, AirPods and other accessories with a battery.
     public var devices: [DeviceBattery] = []
     /// Average watts per app over the last 10 minutes (for app alerts).

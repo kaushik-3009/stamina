@@ -37,6 +37,7 @@ func main() {
         Thread.sleep(forTimeInterval: 2)
         model.tick()
         render(PopoverView(state: model.state), dark: false, to: out.appendingPathComponent("live.png"))
+        render(PopoverView(state: model.state, tab: .history).tall(), dark: false, to: out.appendingPathComponent("live-history.png"))
         model.windowOpen = true
         Thread.sleep(forTimeInterval: 3)
         model.tick()
@@ -141,3 +142,7 @@ MainActor.assumeIsolated { main() }
 fflush(stdout)
 exit(0)
 
+
+extension PopoverView {
+    func tall() -> PopoverView { var v = self; v.contentHeight = 520; return v }
+}

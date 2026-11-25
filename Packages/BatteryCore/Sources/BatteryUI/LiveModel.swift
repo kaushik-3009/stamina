@@ -341,6 +341,7 @@ public final class LiveModel {
         i.todayApps = (try? store.topApps(from: today, to: now, limit: 15)) ?? []
         let first = (try? store.earliestTime()) ?? now
         i.historyDays = now.timeIntervalSince(first) / 86_400
+        s.historyDays = i.historyDays
         i.fullWh = s.battery.flatMap(Predictor.fullWh)
         i.devices = s.devices
         i.chargerVerdict = s.isPluggedIn ? s.chargerCheck?.verdict : nil
@@ -365,6 +366,21 @@ public final class LiveModel {
                                            fullWh: s.battery.flatMap(Predictor.fullWh), now: now)
         }
         i.report = s.report
+
+        // Limit savings and the weekly digest: on the same 10-minute rhythm as the report.
+        if now.timeIntervalSince(digestBuilt) > 600 || (s.limitSavings == nil && s.weeklyDigest == nil) {
+            digestBuilt = now
+            let month = (try? store.hourDetails(since: now.addingTimeInterval(-30 * 86_400))) ?? []
+            s.limitSavings = LimitSavingsBuilder.build(hours: month, since: now.addingTimeInterval(-30 * 86_400), now: now)
+            var d = WeeklyDigestBuilder.Input()
+            d.now = now
+            d.hours = month.filter { $0.start >= now.addingTimeInterval(-14 * 86_400) }
+            d.apps = (try? store.topApps(from: now.addingTimeInterval(-7 * 86_400), to: now, limit: 10)) ?? []
+            d.health = (try? store.healthHistory()) ?? []
+            d.fullWh = i.fullWh
+            d.historyDays = i.historyDays
+            s.weeklyDigest = WeeklyDigestBuilder.build(d)
+        }
 
         // What's different today: today vs the previous week, per awake hour.
         if now.timeIntervalSince(todayDiffBuilt) > 600 || s.todayDiff == nil {
@@ -396,6 +412,7 @@ public final class LiveModel {
     }
 
     private var todayDiffBuilt = Date.distantPast
+    private var digestBuilt = Date.distantPast
 
     // MARK: Accessories
 

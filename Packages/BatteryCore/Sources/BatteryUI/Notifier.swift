@@ -79,8 +79,55 @@ public final class Notifier {
         }
     }
 
+    // MARK: Weekly digest (Sunday evening, once a week, after a week of history)
+
+    public static let digestKey = "alerts.weeklyDigest"
+    static let digestSentKey = "alerts.weeklyDigest.lastWeek"
+
+    /// On unless turned off (it only arrives if notifications are allowed).
+    public var digestOn: Bool { defaults.object(forKey: Self.digestKey) as? Bool ?? true }
+
+    /// Year and week number, so it goes out once per week.
+    static func weekID(_ d: Date, _ cal: Calendar = .current) -> String {
+        let c = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: d)
+        return "\(c.yearForWeekOfYear ?? 0)-\(c.weekOfYear ?? 0)"
+    }
+
+    /// Sunday from 6 PM, or any later day of a week where it hasn't gone out.
+    static func digestDue(now: Date, lastSent: String?, cal: Calendar = .current) -> Bool {
+        let id = weekID(now, cal)
+        guard id != lastSent else { return false }
+        let c = cal.dateComponents([.weekday, .hour], from: now)
+        return c.weekday == 1 && (c.hour ?? 0) >= 18
+    }
+
+    func checkDigest(_ s: DashboardState, now: Date = Date()) {
+        // The first time a summary is ready, ask once for permission to send it.
+        if digestOn, authorized == nil, s.weeklyDigest != nil, !defaults.bool(forKey: "alerts.weeklyDigest.asked") {
+            defaults.set(true, forKey: "alerts.weeklyDigest.asked")
+            Task { await requestPermission() }
+            return
+        }
+        guard digestOn, authorized == true, let d = s.weeklyDigest,
+              Self.digestDue(now: now, lastSent: defaults.string(forKey: Self.digestSentKey)) else { return }
+        defaults.set(Self.weekID(now), forKey: Self.digestSentKey)
+        deliver(Alert(kind: .limitReached, id: "digest-\(Self.weekID(now))", title: d.headline,
+                      body: d.lines.prefix(4).joined(separator: "\n")))
+    }
+
+    public func sendDigestPreview(_ s: DashboardState) {
+        guard let d = s.weeklyDigest else {
+            deliver(Alert(kind: .limitReached, id: "digest-preview", title: "Your weekly summary",
+                          body: "It starts after a week of use. You'll get it on Sunday evenings."))
+            return
+        }
+        deliver(Alert(kind: .limitReached, id: "digest-preview", title: d.headline,
+                      body: d.lines.prefix(4).joined(separator: "\n")))
+    }
+
     func check(_ s: DashboardState, isPro: Bool) {
         checkWatched(s)
+        checkDigest(s)
         var kinds = enabled
         guard !kinds.isEmpty, authorized == true, let b = s.battery else { return }
         if !isPro { kinds.remove(.runawayApp) }
@@ -107,7 +154,7 @@ public final class Notifier {
         c.title = a.title
         c.body = a.body
         if a.kind == .lowBattery || a.kind == .hotBattery { c.sound = .default }
-        c.threadIdentifier = a.kind.rawValue
+        c.threadIdentifier = a.id.hasPrefix("digest") ? "digest" : a.kind.rawValue
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: a.id, content: c, trigger: nil))
     }
 }

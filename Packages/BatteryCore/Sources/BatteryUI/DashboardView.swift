@@ -138,6 +138,18 @@ struct SidebarBattery: View {
     }
 }
 
+/// Your week and what the limit saved, side by side.
+struct SavingsDigestRow: View {
+    let state: DashboardState
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            WeeklyDigestCard(digest: state.weeklyDigest, historyDays: state.historyDays)
+            LimitSavingsCard(savings: state.limitSavings, limit: state.effectiveLimit)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// One section's content, without the scroll view (so previews can render it).
 public struct DashboardSectionContent: View {
     let section: DashboardSection
@@ -153,7 +165,11 @@ public struct DashboardSectionContent: View {
         case .overview: OverviewPane(state: state, actions: actions).padding(24)
         case .apps: AppsPane(state: state, actions: actions).padding(24)
         case .history: HistoryPane(state: state).padding(24)
-        case .report: ReportContent(state: state, isPro: state.isPro, openPro: actions.openPro)
+        case .report:
+            VStack(alignment: .leading, spacing: 0) {
+                SavingsDigestRow(state: state).padding([.horizontal, .top], 24)
+                ReportContent(state: state, isPro: state.isPro, openPro: actions.openPro)
+            }
         case .battery: BatteryPane(state: state).padding(24)
         default:
             EmptyView()
@@ -215,6 +231,7 @@ struct OverviewPane: View {
                 }
             }
             if state.isPro, let diff = state.todayDiff { TodayDiffCard(diff: diff) }
+            SavingsDigestRow(state: state)
         }
     }
 
@@ -421,6 +438,7 @@ struct HistoryPane: View {
             }
             Card("Power draw, last 24 hours", caption: powerCaption) { PowerChart(points: state.history) }
             if state.isPro, let diff = state.todayDiff { TodayDiffCard(diff: diff) }
+            SavingsDigestRow(state: state)
             if let r = state.report, !r.chargeSessions.isEmpty, state.isPro {
                 Card("Recent charges") { ChargeSessionList(sessions: r.chargeSessions) }
             }

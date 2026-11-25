@@ -10,6 +10,7 @@ struct NotificationSettingsView: View {
     @AppStorage(Notifier.key(.runawayApp)) private var runaway = false
     @AppStorage(Notifier.key(.hotBattery)) private var hot = false
     @AppStorage(Notifier.thresholdKey) private var threshold = 20
+    @AppStorage(Notifier.digestKey) private var digest = true
 
     var body: some View {
         Form {
@@ -27,6 +28,11 @@ struct NotificationSettingsView: View {
                 toggle("Battery is hot", $hot, detail: "At \(AlertEngine.defaultHotC) °C, or your heat-protection limit.")
             } footer: {
                 Text("Each alert fires once per event, never repeatedly.").foregroundStyle(.secondary)
+            }
+
+            Section {
+                toggle("Weekly summary", $digest,
+                       detail: "Sunday evening: battery used, the biggest app, what your limit saved and battery health. Starts after a week of use.")
             }
 
             WatchedAppsSection(notifier: notifier)
