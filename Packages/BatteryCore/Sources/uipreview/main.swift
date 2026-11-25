@@ -37,7 +37,6 @@ func main() {
         Thread.sleep(forTimeInterval: 2)
         model.tick()
         render(PopoverView(state: model.state), dark: false, to: out.appendingPathComponent("live.png"))
-        render(PopoverView(state: model.state, tab: .apps), dark: false, to: out.appendingPathComponent("live-apps.png"))
         model.windowOpen = true
         Thread.sleep(forTimeInterval: 3)
         model.tick()
@@ -80,16 +79,8 @@ func main() {
 
     for (name, state) in Fixtures.all {
         for dark in [false, true] {
-            render(PopoverView(state: state).tall(), dark: dark,
+            render(PopoverView(state: state), dark: dark,
                    to: out.appendingPathComponent("popover-\(name)\(dark ? "-dark" : "").png"))
-            if name == "on-battery" && !dark {
-                render(PopoverView(state: state, tab: .apps), dark: false,
-                       to: out.appendingPathComponent("popover-\(name)-apps.png"))
-                render(PopoverView(state: state, initialAppRange: .day, tab: .apps), dark: false,
-                       to: out.appendingPathComponent("popover-\(name)-apps-24h.png"))
-                render(PopoverView(state: state, tab: .history).tall(), dark: false,
-                       to: out.appendingPathComponent("popover-\(name)-history.png"))
-            }
         }
         if name == "on-battery" {
             var st = state
@@ -150,6 +141,3 @@ MainActor.assumeIsolated { main() }
 fflush(stdout)
 exit(0)
 
-extension PopoverView {
-    func tall() -> PopoverView { var v = self; v.contentHeight = 520; return v }
-}

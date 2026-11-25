@@ -13,7 +13,18 @@ import WidgetKit
 @MainActor
 @Observable
 public final class LiveModel {
-    public private(set) var state = DashboardState()
+    public private(set) var state = DashboardState() { didSet { syncMenuBar() } }
+    /// What the menu bar label draws from; only reassigned when the label would change.
+    public private(set) var menuBarState = DashboardState()
+    private var menuBarSignature = ""
+
+    private func syncMenuBar() {
+        let style = UserDefaults.standard.string(forKey: SettingsKeys.menuBarStyle).flatMap(MenuBarStyle.init) ?? .percent
+        let sig = MenuBarLabel.signature(state, style: style)
+        guard sig != menuBarSignature else { return }
+        menuBarSignature = sig
+        menuBarState = state
+    }
 
     public var popoverOpen = false {
         didSet { if popoverOpen != oldValue { lookingChanged(wasLooking: oldValue || windowOpen) } }
@@ -329,6 +340,10 @@ public final class LiveModel {
 
         i.todayApps = (try? store.topApps(from: today, to: now, limit: 15)) ?? []
         let first = (try? store.earliestTime()) ?? now
+        i.historyDays = now.timeIntervalSince(first) / 86_400
+        i.fullWh = s.battery.flatMap(Predictor.fullWh)
+        i.devices = s.devices
+        i.chargerVerdict = s.isPluggedIn ? s.chargerCheck?.verdict : nil
         let baselineDays = max(1, min(7, Int(today.timeIntervalSince(max(first, weekAgo)) / 86_400)))
         if first < today {
             i.baselineAppsPerDay = ((try? store.topApps(from: weekAgo, to: today, limit: 30)) ?? [])
@@ -363,6 +378,7 @@ public final class LiveModel {
             let sleeps = (try? store.sleepSessions(since: now.addingTimeInterval(-14 * 86_400))) ?? []
             d.lastSleep = sleeps.last
             d.earlierSleeps = Array(sleeps.dropLast())
+            d.historyDays = i.historyDays
             s.todayDiff = TodayDiffBuilder.build(d)
         }
 

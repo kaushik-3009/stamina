@@ -10,14 +10,12 @@ public enum SettingsKeys {
 
 public enum WindowIDs {
     public static let onboarding = "onboarding"
-    public static let report = "report"
     public static let dashboard = "dashboard"
 }
 
-public struct SettingsView: View {
-    let chargeLimit: NativeChargeLimit?
+/// Settings → General, shown inside the main window.
+public struct GeneralSettingsView: View {
     let helper: HelperModel
-    let license: LicenseModel
     let updates: UpdateControls?
     @Environment(\.openWindow) private var openWindow
     @AppStorage(SettingsKeys.menuBarStyle) private var style: MenuBarStyle = .percent
@@ -26,17 +24,14 @@ public struct SettingsView: View {
     @State private var confirmRemove = false
     @State private var removing = false
 
-    public init(chargeLimit: NativeChargeLimit?, helper: HelperModel, license: LicenseModel,
-                updates: UpdateControls? = nil) {
-        self.chargeLimit = chargeLimit
+    public init(helper: HelperModel, updates: UpdateControls? = nil) {
         self.helper = helper
-        self.license = license
         self.updates = updates
     }
 
     public var body: some View {
-        TabView {
-            Form {
+        Form {
+            Section {
                 Picker("Menu bar shows", selection: $style) {
                     ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
                 }
@@ -44,58 +39,43 @@ public struct SettingsView: View {
                 if let loginError {
                     Text(loginError).font(.caption).foregroundStyle(.red)
                 }
-                Button("Run setup again…") { openWindow(id: WindowIDs.onboarding) }
+            }
+            Section {
                 CLIInstallRow()
                 HelperUpdateRow()
-                Section {
-                    Button("Remove charge helper…", role: .destructive) { confirmRemove = true }
-                        .disabled(removing)
-                } footer: {
-                    Text("Charging goes back to normal right away. Remove the helper before deleting Stamina.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Button("Run setup again…") { openWindow(id: WindowIDs.onboarding) }
             }
-            .formStyle(.grouped)
-            .confirmationDialog("Remove the charge helper?", isPresented: $confirmRemove) {
-                Button("Remove", role: .destructive) {
-                    removing = true
-                    Task {
-                        // Hand charging back to macOS before the helper goes away.
-                        await helper.update { $0 = .default }
-                        await HelperInstaller().uninstall()
-                        await helper.refresh()
-                        removing = false
-                    }
-                }
-            } message: {
-                Text("Charge limits and the other charging features stop working until you run setup again.")
-            }
-            .tabItem { Label("General", systemImage: "gearshape") }
-
-            ChargingSettingsView(helper: helper, nativeLimit: chargeLimit, isPro: license.isPro)
-                .tabItem { Label("Charging", systemImage: "bolt.batteryblock") }
-
-            NotificationSettingsView(isPro: license.isPro)
-                .tabItem { Label("Notifications", systemImage: "bell.badge") }
-
-            LicenseSettingsView(license: license)
-                .tabItem { Label("Pro", systemImage: "star") }
-
-            VStack(spacing: 6) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
-                Text("Stamina").font(.title3.weight(.semibold))
-                Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
-                    .foregroundStyle(.secondary)
-                Text("All data stays on this Mac.").font(.caption).foregroundStyle(.secondary)
+            Section("Updates") {
+                LabeledContent("Version",
+                               value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
                 if let updates {
-                    UpdateSection(updates: updates).padding(.top, 10)
+                    Toggle("Check for updates automatically", isOn: updates.automatic)
+                    Button("Check for Updates…", action: updates.check).disabled(!updates.canCheck())
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .tabItem { Label("About", systemImage: "info.circle") }
+            Section {
+                Button("Remove charge helper…", role: .destructive) { confirmRemove = true }
+                    .disabled(removing)
+            } footer: {
+                Text("Charging goes back to normal right away. Remove the helper before deleting Stamina. All data stays on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
-        .frame(width: 480, height: 560)
-        .bringsWindowForward()
+        .formStyle(.grouped)
+        .confirmationDialog("Remove the charge helper?", isPresented: $confirmRemove) {
+            Button("Remove", role: .destructive) {
+                removing = true
+                Task {
+                    // Hand charging back to macOS before the helper goes away.
+                    await helper.update { $0 = .default }
+                    await HelperInstaller().uninstall()
+                    await helper.refresh()
+                    removing = false
+                }
+            }
+        } message: {
+            Text("Charge limits and the other charging features stop working until you run setup again.")
+        }
     }
 
     private func setLogin(_ on: Bool) {
@@ -120,18 +100,6 @@ public struct UpdateControls {
     }
 }
 
-struct UpdateSection: View {
-    let updates: UpdateControls
-    var body: some View {
-        VStack(spacing: 6) {
-            Button("Check for Updates…", action: updates.check).disabled(!updates.canCheck())
-            Toggle("Check automatically", isOn: updates.automatic).toggleStyle(.checkbox).font(.caption)
-        }
-    }
-}
-
-/// Links /usr/local/bin/stamina to the copy inside the app bundle, so app
-/// updates keep the command current. Needs an admin password once.
 struct CLIInstallRow: View {
     static let link = "/usr/local/bin/stamina"
     @State private var installed = CLIInstallRow.isInstalled

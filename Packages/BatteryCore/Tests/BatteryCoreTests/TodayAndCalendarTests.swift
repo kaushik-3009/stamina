@@ -12,7 +12,7 @@ struct TodayAndCalendarTests {
     }
 
     @Test func comparesPerAwakeHour() throws {
-        var i = TodayDiffBuilder.Input()
+        var i = TodayDiffBuilder.Input(); i.historyDays = 10
         // A week of 8 h days at 6 W, 50 % brightness.
         i.baselineHours = (0..<56).map { hour(day0.addingTimeInterval(Double($0) * 3600), wh: 6, brightness: 0.5) }
         // Two hours today at 9 W, 90 % brightness: only a quarter of a usual day, still compared fairly.
@@ -34,13 +34,13 @@ struct TodayAndCalendarTests {
     }
 
     @Test func needsEnoughData() {
-        var i = TodayDiffBuilder.Input()
+        var i = TodayDiffBuilder.Input(); i.historyDays = 10
         i.todayHours = [hour(day0, wh: 5, brightness: 0.5)]
         #expect(TodayDiffBuilder.build(i) == nil)
     }
 
     @Test func sleepDrainStandsOut() throws {
-        var i = TodayDiffBuilder.Input()
+        var i = TodayDiffBuilder.Input(); i.historyDays = 10
         i.baselineHours = (0..<56).map { hour(day0.addingTimeInterval(Double($0) * 3600), wh: 6, brightness: nil) }
         i.todayHours = (0..<2).map { hour(day0.addingTimeInterval(Double(200 + $0) * 3600), wh: 6, brightness: nil) }
         func sleep(_ d: Int, lost: Int) -> SleepSession {

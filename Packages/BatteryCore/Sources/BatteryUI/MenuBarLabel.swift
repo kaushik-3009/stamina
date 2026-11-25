@@ -47,6 +47,13 @@ public struct MenuBarLabel: View {
                      inside: style == .inside)
     }
 
+    /// Everything the label shows for this style. The label only redraws when it
+    /// changes, since each redraw of a menu bar label costs memory SwiftUI keeps.
+    public static func signature(_ state: DashboardState, style: MenuBarStyle) -> String {
+        let l = MenuBarLabel(state: state, style: style)
+        return "\(String(describing: l.glyphKey))|\(l.text)"
+    }
+
     /// "3:05", compact like macOS's own time remaining.
     static func clock(_ m: Int) -> String { String(format: "%d:%02d", m / 60, m % 60) }
 

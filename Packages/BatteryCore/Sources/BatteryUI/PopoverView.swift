@@ -19,6 +19,8 @@ public struct PopoverActions {
     public var appDetail: (String) -> AppDetail? = { _ in nil }
     /// Saves history as CSV (asks where).
     public var exportCSV: (CSVKind) -> Void = { _ in }
+    /// Opens the Pro page (unlock or manage the license).
+    public var openPro: () -> Void = {}
     public init(openSettings: @escaping () -> Void = {}, quit: @escaping () -> Void = {},
                 quitApp: @escaping (String) -> Void = { _ in }, boost: @escaping (Int?) -> Void = { _ in },
                 openReport: @escaping () -> Void = {}, keyboardLightOff: @escaping () -> Void = {},
@@ -37,117 +39,98 @@ public struct PopoverActions {
     }
 }
 
-public enum PopoverTab: String, CaseIterable, Sendable {
-    case insights = "Insights", apps = "Apps", history = "History"
-}
-
+/// The menu bar window: the short version. Everything else is in the main window.
 public struct PopoverView: View {
     let state: DashboardState
     let actions: PopoverActions
-    let initialAppRange: AppRange
-    @State private var tab: PopoverTab
 
-    public init(state: DashboardState, actions: PopoverActions = PopoverActions(),
-                initialAppRange: AppRange = .now, tab: PopoverTab = .insights) {
-        self.state = state; self.actions = actions; self.initialAppRange = initialAppRange
-        _tab = State(initialValue: tab)
+    public init(state: DashboardState, actions: PopoverActions = PopoverActions()) {
+        self.state = state; self.actions = actions
     }
-
-    static let contentHeight: CGFloat = 300
-    /// Previews pass a larger value (ImageRenderer can't draw the ScrollView).
-    public var contentHeight: CGFloat = PopoverView.contentHeight
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Header(state: state, expand: actions.openDashboard)
             PowerTiles(state: state)
-            if let b = state.breakdown { BreakdownBar(breakdown: b) }
-            if !state.devices.isEmpty { DeviceStrip(devices: state.devices) }
-            TabBar(tab: $tab)
-            // Fixed height: switching tabs or new insights must not resize the
-            // menu bar window (that's what made it jump).
-            // Scroll only when the tab doesn't fit (ImageRenderer previews can't draw ScrollView).
-            ViewThatFits(in: .vertical) {
-                tabContent
-                ScrollView { tabContent }.scrollIndicators(.never)
-            }
-            .frame(height: contentHeight, alignment: .top)
+            if let line = QuickLine.make(state, boost: actions.boost) { line }
+            topInsight
+            topApps
+            OpenWindowButton(action: actions.openDashboard)
             Divider()
             Footer(state: state, actions: actions)
         }
         .padding(16)
         .frame(width: 340)
     }
-}
 
-extension PopoverView {
-    var tabContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            switch tab {
-            case .insights:
-                if state.isPro {
-                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3)), perform: actions.perform) }
-                    PredictionList(state: state, boost: actions.boost)
-                    if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(.green)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("All good").font(.callout.weight(.medium))
-                                Text("Nothing is using unusual power. Predictions appear after a few hours of use.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.green.opacity(0.08)))
-                    }
-                } else {
-                    ProUpsell(count: state.insights.count, openSettings: actions.openSettings)
-                }
-            case .apps:
-                AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange,
-                           fullWh: state.battery.flatMap(Predictor.fullWh))
-                if !AwakeList.group(state.keepingAwake).isEmpty {
-                    AwakeList(assertions: state.keepingAwake)
-                }
-            case .history:
-                HistoryChart(points: state.history, limit: state.effectiveLimit < 100 ? state.effectiveLimit : nil)
-                if state.isPro, let diff = state.todayDiff {
-                    TodayDiffCard(diff: diff)
-                }
-                Button(action: actions.openReport) {
-                    Label("Open Battery Report: weekly patterns and charging habits", systemImage: "chart.bar.doc.horizontal")
-                        .font(.callout)
-                }
-                .buttonStyle(.link)
-                .padding(.top, 4)
+    /// The single most useful finding, if there is one.
+    @ViewBuilder var topInsight: some View {
+        if state.isPro {
+            if let first = state.insights.first {
+                InsightList(insights: [first], perform: actions.perform)
+            }
+        } else if !state.insights.isEmpty {
+            ProUpsell(count: state.insights.count, openSettings: actions.openPro)
+        }
+    }
+
+    @ViewBuilder var topApps: some View {
+        let apps = state.liveApps.isEmpty ? state.recentApps : state.liveApps
+        if !apps.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle("Using power")
+                AppList(apps: Array(apps.prefix(3)), fullWh: state.battery.flatMap(Predictor.fullWh))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-struct TabBar: View {
-    @Binding var tab: PopoverTab
+/// One line: time left, or what happens if you unplug, with the charge-to-full
+/// shortcut when it's useful.
+struct QuickLine: View {
+    let icon: String
+    let text: String
+    let action: PredictionList.RowAction?
+
+    static func make(_ s: DashboardState, boost: @escaping (Int?) -> Void) -> QuickLine? {
+        let list = PredictionList(state: s, boost: boost)
+        if let t = s.timeLeft {
+            let text = s.isPluggedIn ? "Unplugged now: about \(Format.minutes(t.minutes))" : "\(Format.minutes(t.minutes)) left"
+            return QuickLine(icon: "hourglass", text: text, action: list.adviceAction)
+        }
+        if let a = list.adviceAction { return QuickLine(icon: "bolt", text: "Need a full battery?", action: a) }
+        return nil
+    }
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(PopoverTab.allCases, id: \.self) { t in
-                Button { tab = t } label: {
-                    Text(t.rawValue)
-                        .font(.callout.weight(tab == t ? .semibold : .regular))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6)
-                            .fill(tab == t ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear)))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+        HStack(spacing: 8) {
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 18)
+            Text(text).font(.callout)
+            Spacer(minLength: 4)
+            if let action { ActionButton(title: action.title, color: .blue, action: action.run) }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
+    }
+}
+
+struct OpenWindowButton: View {
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text("Open Stamina").font(.callout.weight(.medium))
+                Spacer()
+                Text("Apps, history, report, settings").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(hover ? 0.09 : 0.05)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
     }
 }
 
@@ -230,7 +213,7 @@ struct HoldNote: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Your Mac is running on the charger")
                     .font(.callout.weight(.medium))
-                Text("The battery stays at \(limit)%. It isn't charging or draining, so it wears slower. Unplug any time and it's ready.")
+                Text("The battery rests at \(limit)%, not charging or draining, so it wears slower.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -727,7 +710,7 @@ struct Footer: View {
             }
             Spacer(minLength: 4)
             if let p = state.planLabel {
-                Button(action: actions.openSettings) {
+                Button(action: actions.openPro) {
                     Text(p).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Capsule().fill(Color.accentColor.opacity(0.18)))

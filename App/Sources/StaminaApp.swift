@@ -23,20 +23,13 @@ struct StaminaApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Settings {
-            SettingsView(chargeLimit: model.state.chargeLimit, helper: helper, license: license,
-                         updates: updater.controls)
-        }
-
+        // Settings live in the main window. Reading live state here would rebuild
+        // every scene each update (that leaked memory), so scenes only get models.
         Window("Stamina", id: WindowIDs.dashboard) {
-            DashboardWindow(model: model, helper: helper, license: license)
+            DashboardWindow(model: model, helper: helper, license: license, updater: updater)
         }
         .defaultSize(width: 1040, height: 720)
-
-        Window("Battery Report", id: WindowIDs.report) {
-            ReportWindow(model: model, license: license)
-        }
-        .defaultSize(width: 760, height: 860)
+        .commands { StaminaCommands() }
 
         Window("Welcome to Stamina", id: WindowIDs.onboarding) {
             OnboardingContent(installer: installer, license: license)
@@ -55,7 +48,7 @@ struct MenuBarItem: View {
     @AppStorage(SettingsKeys.onboardingDone) private var onboardingDone = false
 
     var body: some View {
-        MenuBarLabel(state: model.state, style: style)
+        MenuBarLabel(state: model.menuBarState, style: style)
             .task {
                 if !onboardingDone {
                     NSApp.activate()
@@ -104,15 +97,13 @@ struct PopoverContent: View {
     let model: LiveModel
     let helper: HelperModel
     let license: LicenseModel
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         var state = model.state
         state.isPro = license.isPro
         if case .pro = license.plan { state.planLabel = nil } else { state.planLabel = license.plan.shortLabel }
-        return PopoverView(state: state, actions: AppActions.make(
-            model: model, helper: helper, openWindow: openWindow, openSettings: openSettings))
+        return PopoverView(state: state, actions: AppActions.make(model: model, helper: helper, openWindow: openWindow))
         .onAppear {
             model.popoverOpen = true
             license.refresh()
@@ -130,13 +121,14 @@ struct PopoverContent: View {
 
 @MainActor
 enum AppActions {
-    static func make(model: LiveModel, helper: HelperModel, openWindow: OpenWindowAction,
-                     openSettings: OpenSettingsAction) -> PopoverActions {
+    static func make(model: LiveModel, helper: HelperModel, openWindow: OpenWindowAction) -> PopoverActions {
+        let show = { (section: DashboardSection) in
+            DashboardRouter.shared.section = section
+            NSApp.activate()
+            openWindow(id: WindowIDs.dashboard)
+        }
         var a = PopoverActions(
-            openSettings: {
-                openSettings()
-                WindowFocus.focusSettings()
-            },
+            openSettings: { show(.general) },
             quit: { NSApp.terminate(nil) },
             quitApp: { name in
                 NSWorkspace.shared.runningApplications.first { $0.localizedName == name }?.terminate()
@@ -149,10 +141,7 @@ enum AppActions {
                     model.helperStatus = helper.status
                 }
             },
-            openReport: {
-                NSApp.activate()
-                openWindow(id: WindowIDs.report)
-            },
+            openReport: { show(.report) },
             keyboardLightOff: { KeyboardBacklight.shared.setBrightness(0) },
             topUp: { target, until in
                 Task {
@@ -160,11 +149,9 @@ enum AppActions {
                     model.helperStatus = helper.status
                 }
             },
-            openDashboard: {
-                NSApp.activate()
-                openWindow(id: WindowIDs.dashboard)
-            }
+            openDashboard: { show(.overview) }
         )
+        a.openPro = { show(.pro) }
         a.appDetail = { model.appDetail($0) }
         a.exportCSV = { kind in CSVSaver.save(model.exportCSV(kind), kind: kind) }
         return a
@@ -176,14 +163,14 @@ struct DashboardWindow: View {
     let model: LiveModel
     let helper: HelperModel
     let license: LicenseModel
-    @Environment(\.openSettings) private var openSettings
+    let updater: Updater
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         var state = model.state
         state.isPro = license.isPro
-        return DashboardView(state: state, actions: AppActions.make(
-            model: model, helper: helper, openWindow: openWindow, openSettings: openSettings), helper: helper)
+        return DashboardView(state: state, actions: AppActions.make(model: model, helper: helper, openWindow: openWindow),
+                             helper: helper, license: license, updates: updater.controls, router: .shared)
         .bringsWindowForward()
         .onAppear {
             model.windowOpen = true
@@ -205,18 +192,19 @@ struct DashboardWindow: View {
     }
 }
 
-/// The Battery Report window; asks the model to build the report when opened.
-struct ReportWindow: View {
-    let model: LiveModel
-    let license: LicenseModel
-    @Environment(\.openSettings) private var openSettings
+/// Stamina → Settings… (⌘,) opens the main window on its settings.
+struct StaminaCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
 
-    var body: some View {
-        ReportView(state: model.state, isPro: license.isPro) {
-            openSettings()
-            WindowFocus.focusSettings()
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                DashboardRouter.shared.section = .general
+                NSApp.activate()
+                openWindow(id: WindowIDs.dashboard)
+            }
+            .keyboardShortcut(",", modifiers: .command)
         }
-        .task { model.refreshReport() }
     }
 }
 

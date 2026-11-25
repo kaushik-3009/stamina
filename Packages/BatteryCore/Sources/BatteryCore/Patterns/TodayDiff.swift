@@ -39,6 +39,8 @@ public enum TodayDiffBuilder {
         public var baselineApps: [AppTotal] = []
         public var lastSleep: SleepSession?
         public var earlierSleeps: [SleepSession] = []
+        /// Days of history; nothing is compared until there's a full week.
+        public var historyDays: Double = 0
         public init() {}
     }
 
@@ -46,7 +48,7 @@ public enum TodayDiffBuilder {
     public static func build(_ i: Input) -> TodayDiff? {
         let todayMin = i.todayHours.reduce(0) { $0 + $1.minutes }
         let baseMin = i.baselineHours.reduce(0) { $0 + $1.minutes }
-        guard todayMin >= 45, baseMin >= 6 * 60 else { return nil }
+        guard i.historyDays >= InsightEngine.weekOfHistory, todayMin >= 45, baseMin >= 6 * 60 else { return nil }
 
         var lines: [TodayDiff.Line] = []
 
@@ -73,12 +75,12 @@ public enum TodayDiffBuilder {
             guard tw >= 0.25 else { continue }
             if let bw = base[t.app], bw >= 0.05 {
                 if tw >= bw * 1.8, tw - bw >= 0.25 {
-                    lines.append(.init(id: "app-\(t.app)", icon: "arrow.up.right", title: "\(t.app) is working harder",
+                    lines.append(.init(id: "app-\(t.app)", icon: "arrow.up.right", title: "\(SystemTasks.displayName(t.app)) is working harder",
                                        detail: "\(watts(tw)) on average today vs \(watts(bw)) usually.",
                                        direction: .more, watts: tw - bw))
                 }
             } else {
-                lines.append(.init(id: "new-\(t.app)", icon: "sparkle", title: "\(t.app) is new today",
+                lines.append(.init(id: "new-\(t.app)", icon: "sparkle", title: "\(SystemTasks.displayName(t.app)) is new today",
                                    detail: "Averaging \(watts(tw)). It barely ran in the past week.",
                                    direction: .new, watts: tw))
             }
@@ -86,7 +88,7 @@ public enum TodayDiffBuilder {
         // Apps that usually cost a lot and are quiet today.
         let today = Dictionary(i.todayApps.map { ($0.app, $0.joules / todaySec) }, uniquingKeysWith: +)
         for (app, bw) in base where bw >= 0.5 && (today[app] ?? 0) <= bw * 0.4 {
-            lines.append(.init(id: "quiet-\(app)", icon: "arrow.down.right", title: "\(app) is quieter than usual",
+            lines.append(.init(id: "quiet-\(app)", icon: "arrow.down.right", title: "\(SystemTasks.displayName(app)) is quieter than usual",
                                detail: "\(watts(today[app] ?? 0)) today vs \(watts(bw)) usually.",
                                direction: .less, watts: (today[app] ?? 0) - bw))
         }

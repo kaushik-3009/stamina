@@ -35,6 +35,7 @@ struct InsightTests {
 
     @Test func drainVsUsualNamesCulprit() {
         var i = InsightInput()
+        i.historyDays = 10
         i.todayDrain = DischargeStats(watts: 9, minutes: 120)
         i.baselineDrain = DischargeStats(watts: 6, minutes: 900)
         i.todayApps = [AppTotal(app: "Zoom", joules: 9000, cpuSeconds: 0, wakeups: 0)]
@@ -43,6 +44,42 @@ struct InsightTests {
         #expect(d?.title == "Draining 50% faster than usual")
         #expect(d?.detail.contains("Zoom") == true)
         #expect(!ids(i).contains { $0.hasPrefix("spike-") })   // not repeated
+    }
+
+    @Test func comparisonsWaitForAWeek() {
+        var i = InsightInput()
+        i.todayDrain = DischargeStats(watts: 3, minutes: 120)
+        i.baselineDrain = DischargeStats(watts: 6, minutes: 900)
+        i.historyDays = 3
+        #expect(!ids(i).contains("drain-low"))
+        i.historyDays = 8
+        #expect(ids(i).contains("drain-low"))
+    }
+
+    @Test func spikeIsInShareOfBatteryWithPlainNames() {
+        var i = InsightInput()
+        i.historyDays = 9
+        i.fullWh = 50                                   // 180 kJ per charge
+        i.todayApps = [AppTotal(app: "mediaanalysisd", joules: 18_000, cpuSeconds: 0, wakeups: 0),   // 10%
+                       AppTotal(app: "tiny", joules: 600, cpuSeconds: 0, wakeups: 0)]
+        i.baselineAppsPerDay = [AppTotal(app: "mediaanalysisd", joules: 1_800, cpuSeconds: 0, wakeups: 0),
+                                AppTotal(app: "tiny", joules: 50, cpuSeconds: 0, wakeups: 0)]
+        let s = InsightEngine.insights(i).first { $0.id.hasPrefix("spike-") }
+        #expect(s?.title == "Photos analysis used 10% of your battery today")
+        #expect(s?.detail.contains("Usually about 1%") == true)
+        #expect(!ids(i).contains("spike-tiny"))          // 12× of nothing is not news
+    }
+
+    @Test func busySystemTaskAndLowAccessory() {
+        var i = InsightInput()
+        i.battery = battery(60, plugged: false)
+        i.systemWatts = 9
+        i.recentApps = [.init(name: "mds_stores", watts: 1.2), .init(name: "mdworker_shared", watts: 0.6)]
+        i.devices = [DeviceBattery(name: "Magic Mouse", kind: .mouse, percent: 8)]
+        let all = ids(i)
+        #expect(all.contains("task-Spotlight indexing"))
+        #expect(!all.contains { $0.hasPrefix("runaway-") })
+        #expect(all.contains("device-Magic Mouse"))
     }
 
     @Test func weakChargerButNotWhileSailing() {

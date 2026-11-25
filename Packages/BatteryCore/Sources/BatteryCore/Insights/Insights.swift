@@ -27,6 +27,14 @@ public struct Insight: Sendable, Equatable, Identifiable {
         self.id = id; self.severity = severity; self.icon = icon; self.title = title; self.detail = detail
         self.action = action
     }
+
+    /// Insights about the same thing share a topic; only the first is shown.
+    var topic: String {
+        for p in ["runaway-", "spike-", "background"] where id.hasPrefix(p) {
+            return "app:" + id.dropFirst(p.count)
+        }
+        return id
+    }
 }
 
 /// Where the power is going right now (watts).
@@ -76,6 +84,14 @@ public struct InsightInput: Sendable {
     public var events: [CalendarEvent] = []
     /// Real apps drawing power with no windows open (background).
     public var backgroundApps: [App] = []
+    /// Days since Stamina started recording. Comparisons with "usual" wait for a full week.
+    public var historyDays: Double = 0
+    /// Usable battery energy when full (Wh), to put energy in % of a charge.
+    public var fullWh: Double?
+    /// Mouse, keyboard, trackpad, headphones.
+    public var devices: [DeviceBattery] = []
+    /// Charger verdict, when plugged in.
+    public var chargerVerdict: ChargerCheck.Verdict?
     public var now = Date()
 
     public init() {}
@@ -115,12 +131,27 @@ public enum InsightEngine {
 
     public static func insights(_ i: InsightInput) -> [Insight] {
         let rules: [(InsightInput) -> Insight?] = [
-            runawayApp, drainVsUsual, weakCharger, hotBattery, overnightDrain,
+            runawayApp, systemTask, drainVsUsual, weakCharger, chargerAdvice, hotBattery, overnightDrain,
             brightnessTip, displayAwake, lowPowerTip, appSpike, busyGPU,
             backgroundApps, highChargeHabit, deepDischargeHabit, screenShare, heavyHours,
-            keyboardLight, CalendarAdvisor.insight,
+            keyboardLight, accessoryLow, weekVsLastWeek, CalendarAdvisor.insight,
         ]
-        return rules.compactMap { $0(i) }.sorted { $0.severity > $1.severity }
+        // One per topic: the first rule to speak wins (e.g. runaway beats spike for the same app).
+        var seen = Set<String>()
+        return rules.compactMap { $0(i) }
+            .filter { seen.insert($0.topic).inserted }
+            .sorted { $0.severity > $1.severity }
+    }
+
+    /// A full week of history before saying anything is "usual".
+    public static let weekOfHistory = 7.0
+
+    static func hasWeek(_ i: InsightInput) -> Bool { i.historyDays >= weekOfHistory }
+
+    /// Share of a full charge, for joules of energy.
+    static func batteryShare(_ joules: Double, _ i: InsightInput) -> Double? {
+        guard let wh = i.fullWh, wh > 1 else { return nil }
+        return joules / 3600 / wh
     }
 
     static func onBattery(_ i: InsightInput) -> Bool {
@@ -128,7 +159,8 @@ public enum InsightEngine {
     }
 
     static func runawayApp(_ i: InsightInput) -> Insight? {
-        guard let top = i.recentApps.max(by: { $0.watts < $1.watts }), top.watts >= 2.5 else { return nil }
+        guard let top = i.recentApps.filter({ SystemTasks.lookup($0.name) == nil }).max(by: { $0.watts < $1.watts }),
+              top.watts >= 2.5 else { return nil }
         let share = i.systemWatts.map { ", \(Int((top.watts / max($0, top.watts)) * 100))% of your Mac's power" } ?? ""
         var detail = "Averaging \(fmtW(top.watts)) over the last 10 minutes\(share)."
         if onBattery(i), let total = i.systemWatts,
@@ -140,7 +172,7 @@ public enum InsightEngine {
     }
 
     static func drainVsUsual(_ i: InsightInput) -> Insight? {
-        guard let today = i.todayDrain, let base = i.baselineDrain, base.watts > 0.5, today.minutes >= 30 else { return nil }
+        guard hasWeek(i), let today = i.todayDrain, let base = i.baselineDrain, base.watts > 0.5, today.minutes >= 30 else { return nil }
         let ratio = today.watts / base.watts
         if ratio >= 1.3 {
             var detail = "On battery today your Mac averages \(fmtW(today.watts)) vs \(fmtW(base.watts)) usually."
@@ -161,24 +193,91 @@ public enum InsightEngine {
         let base = Dictionary(i.baselineAppsPerDay.map { ($0.app, $0.joules) }, uniquingKeysWith: +)
         let deltas = i.todayApps.map { ($0.app, $0.joules - (base[$0.app] ?? 0)) }
         guard let (app, dj) = deltas.max(by: { $0.1 < $1.1 }), dj > 300 else { return nil }
-        let baseJ = base[app] ?? 0
-        return baseJ > 50 ? "\(app) (\(String(format: "%.1f", (baseJ + dj) / baseJ))× its usual energy)" : "\(app) (new today)"
+        let name = SystemTasks.displayName(app)
+        if let extra = batteryShare(dj, i), extra >= 0.02 {
+            return "\(name), about \(Int((extra * 100).rounded()))% of a charge more than usual"
+        }
+        return (base[app] ?? 0) > 50 ? name : "\(name), new today"
     }
 
+    /// An app or background task that took a real slice of the battery today,
+    /// well above its usual day. Said in % of a charge, which means something;
+    /// "6× its usual energy" of a tiny number doesn't.
     static func appSpike(_ i: InsightInput) -> Insight? {
-        // Only when the overall drain insight didn't already name a culprit.
-        guard drainVsUsual(i)?.id != "drain-high" else { return nil }
+        guard hasWeek(i), drainVsUsual(i)?.id != "drain-high" else { return nil }
         let base = Dictionary(i.baselineAppsPerDay.map { ($0.app, $0.joules) }, uniquingKeysWith: +)
-        let spikes = i.todayApps.compactMap { t -> (String, Double)? in
-            guard let b = base[t.app], b > 100, t.joules > 600 else { return nil }
-            let r = t.joules / b
-            return r >= 2 ? (t.app, r) : nil
+        let spikes = i.todayApps.compactMap { t -> (String, Double, Double)? in
+            let b = base[t.app] ?? 0
+            guard let now = batteryShare(t.joules, i), now >= 0.05,
+                  let usual = batteryShare(b, i), t.joules >= max(b * 2, b + 0.04 * (i.fullWh ?? 0) * 3600) else { return nil }
+            return (t.app, now, usual)
         }
-        guard let (app, r) = spikes.max(by: { $0.1 < $1.1 }) else { return nil }
-        return Insight(id: "spike-\(app)", severity: .info, icon: "arrow.up.forward.app",
-                       title: "\(app) used \(String(format: "%.1f", r))× its usual energy today",
-                       detail: "Compared with its average day over the past week.")
+        guard let (app, now, usual) = spikes.max(by: { $0.1 - $0.2 < $1.1 - $1.2 }) else { return nil }
+        let task = SystemTasks.lookup(app)
+        let usualText = usual < 0.01 ? "It barely runs on a usual day." : "Usually about \(pct(usual))."
+        return Insight(id: "spike-\(app)", severity: .info, icon: task == nil ? "arrow.up.forward.app" : "gearshape.2",
+                       title: "\(task?.name ?? app) used \(pct(now)) of your battery today",
+                       detail: usualText + (task.map { " " + $0.why } ?? ""))
     }
+
+    /// A known macOS background task working hard right now.
+    static func systemTask(_ i: InsightInput) -> Insight? {
+        let busy = i.recentApps.compactMap { a in SystemTasks.lookup(a.name).map { ($0, a.watts) } }
+        let grouped = Dictionary(busy.map { ($0.0.name, ($0.0, $0.1)) }, uniquingKeysWith: { ($0.0, $0.1 + $1.1) })
+        guard let (task, w) = grouped.values.max(by: { $0.1 < $1.1 }), w >= 1.5,
+              task.name != "Screen drawing (WindowServer)" || w >= 4 else { return nil }
+        var detail = "Using \(fmtW(w)) right now. " + task.why
+        if onBattery(i), let total = i.systemWatts, let m = minutesGained(saving: w, total: total, battery: i.battery), m >= 15 {
+            detail += " On its own it costs about \(fmtMin(m)) of battery."
+        }
+        return Insight(id: "task-\(task.name)", severity: onBattery(i) ? .tip : .info, icon: "gearshape.2",
+                       title: "\(task.name) is busy", detail: detail)
+    }
+
+    /// An accessory that will run out soon.
+    static func accessoryLow(_ i: InsightInput) -> Insight? {
+        guard let d = i.devices.filter({ !$0.charging && $0.percent <= 15 }).min(by: { $0.percent < $1.percent }) else { return nil }
+        return Insight(id: "device-\(d.name)", severity: d.percent <= 5 ? .warning : .tip, icon: d.symbol,
+                       title: "\(d.name) is at \(d.percent)%",
+                       detail: d.percent <= 5 ? "It will switch off soon. Charge it now." : "Charge it tonight so it lasts tomorrow.")
+    }
+
+    /// Advice from the charger check, when the simple weak-charger rule didn't fire.
+    static func chargerAdvice(_ i: InsightInput) -> Insight? {
+        guard let v = i.chargerVerdict, weakCharger(i) == nil else { return nil }
+        switch v {
+        case .phoneCharger:
+            return Insight(id: "charger-phone", severity: .tip, icon: "powerplug",
+                           title: "This looks like a phone charger",
+                           detail: "It can keep the Mac going while idle, but charges slowly and may fall behind under load.")
+        case .cableLimit:
+            return Insight(id: "charger-cable", severity: .tip, icon: "cable.connector",
+                           title: "The cable is limiting your charger",
+                           detail: "The charger can give more than this cable carries. A 100 W or 240 W USB-C cable charges faster.")
+        default:
+            return nil
+        }
+    }
+
+    /// The week so far vs the week before, after two weeks of history.
+    static func weekVsLastWeek(_ i: InsightInput) -> Insight? {
+        guard i.historyDays >= 14, let r = i.report, r.dailyBatteryWh.count >= 10 else { return nil }
+        let days = r.dailyBatteryWh.sorted { $0.day < $1.day }
+        let last7 = days.suffix(7).map(\.wh), prev7 = days.dropLast(7).suffix(7).map(\.wh)
+        guard prev7.count >= 5 else { return nil }
+        let a = last7.reduce(0, +) / Double(last7.count), b = prev7.reduce(0, +) / Double(prev7.count)
+        guard b > 2 else { return nil }
+        let change = a / b - 1
+        guard abs(change) >= 0.2 else { return nil }
+        let more = change > 0
+        let top = r.topApps.first.map { " \(SystemTasks.displayName($0.name)) is still your biggest app." } ?? ""
+        return Insight(id: "week-trend", severity: .info, icon: more ? "chart.line.uptrend.xyaxis" : "leaf",
+                       title: more ? "Used \(Int((change * 100).rounded()))% more battery this week"
+                                   : "Used \(Int((-change * 100).rounded()))% less battery this week",
+                       detail: "About \(String(format: "%.0f", a)) Wh a day vs \(String(format: "%.0f", b)) Wh the week before.\(top)")
+    }
+
+    static func pct(_ share: Double) -> String { "\(max(1, Int((share * 100).rounded())))%" }
 
     static func weakCharger(_ i: InsightInput) -> Insight? {
         guard let b = i.battery, b.externalConnected, !i.adapterCutByHelper else { return nil }

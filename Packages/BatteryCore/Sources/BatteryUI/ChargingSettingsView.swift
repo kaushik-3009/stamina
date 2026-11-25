@@ -20,7 +20,7 @@ struct ChargingSettingsView: View {
             } else {
                 Section {
                     Label("Charge control helper isn't running.", systemImage: "exclamationmark.triangle")
-                    Text("It needs admin rights once to install. Use the setup assistant (menu bar → Settings → General → Run setup again), or in a dev build run `make helper`.")
+                    Text("It needs admin rights once to install. Use the setup assistant (Stamina window → General → Run setup again), or in a dev build run `make helper`.")
                         .font(.callout).foregroundStyle(.secondary)
                     if let e = helper.error {
                         Text(e).font(.caption).foregroundStyle(.secondary).lineLimit(2)

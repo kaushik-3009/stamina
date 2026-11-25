@@ -3,11 +3,17 @@ import BatteryCore
 import Charts
 import SwiftUI
 
-/// The full Stamina window: everything the popover has, at a size you can explore.
+/// The full Stamina window: everything, including settings. The popover is the
+/// short version and links here.
 public enum DashboardSection: String, CaseIterable, Identifiable, Sendable {
     case overview = "Overview", apps = "Apps", history = "History", report = "Battery Report",
-         battery = "Battery", charging = "Charging"
+         battery = "Battery", charging = "Charging", notifications = "Notifications",
+         general = "General", pro = "Pro"
     public var id: String { rawValue }
+
+    static let main: [DashboardSection] = [.overview, .apps, .history, .report, .battery]
+    static let settings: [DashboardSection] = [.charging, .notifications, .general, .pro]
+    var isSetting: Bool { Self.settings.contains(self) }
 
     var icon: String {
         switch self {
@@ -17,36 +23,55 @@ public enum DashboardSection: String, CaseIterable, Identifiable, Sendable {
         case .report: "chart.bar.doc.horizontal"
         case .battery: "battery.100percent"
         case .charging: "bolt.batteryblock"
+        case .notifications: "bell.badge"
+        case .general: "gearshape"
+        case .pro: "star"
         }
     }
+}
+
+/// Which section the main window shows; the popover and menu commands set it.
+@MainActor
+@Observable
+public final class DashboardRouter {
+    public static let shared = DashboardRouter()
+    public var section: DashboardSection = .overview
+    public init() {}
 }
 
 public struct DashboardView: View {
     let state: DashboardState
     let actions: PopoverActions
     let helper: HelperModel?
-    @State private var section: DashboardSection? = .overview
+    let license: LicenseModel?
+    let updates: UpdateControls?
+    @Bindable var router: DashboardRouter
 
-    public init(state: DashboardState, actions: PopoverActions, helper: HelperModel?, section: DashboardSection = .overview) {
+    public init(state: DashboardState, actions: PopoverActions, helper: HelperModel?,
+                license: LicenseModel? = nil, updates: UpdateControls? = nil,
+                router: DashboardRouter = DashboardRouter(), section: DashboardSection? = nil) {
         self.state = state; self.actions = actions; self.helper = helper
-        _section = State(initialValue: section)
+        self.license = license; self.updates = updates; self.router = router
+        if let section { router.section = section }
     }
 
     public var body: some View {
         NavigationSplitView {
-            List(selection: $section) {
-                ForEach(DashboardSection.allCases) { s in
-                    Label(s.rawValue, systemImage: s.icon).tag(s)
+            List(selection: Binding<DashboardSection?>(get: { router.section }, set: { if let s = $0 { router.section = s } })) {
+                Section {
+                    ForEach(DashboardSection.main) { s in Label(s.rawValue, systemImage: s.icon).tag(s) }
+                }
+                Section("Settings") {
+                    ForEach(DashboardSection.settings) { s in Label(s.rawValue, systemImage: s.icon).tag(s) }
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
             .safeAreaInset(edge: .bottom) { SidebarBattery(state: state).padding(12) }
         } detail: {
-            let s = section ?? .overview
+            let s = router.section
             Group {
-                if s == .charging, let helper {
-                    ChargingSettingsView(helper: helper, nativeLimit: state.chargeLimit, isPro: state.isPro)
-                        .formStyle(.grouped)
+                if s.isSetting {
+                    settingsPane(s)
                 } else {
                     ScrollView {
                         DashboardSectionContent(section: s, state: state, actions: actions)
@@ -69,13 +94,27 @@ public struct DashboardView: View {
                     } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .help("Export history or share your Battery Report")
                 }
-                ToolbarItem {
-                    Button(action: actions.openSettings) { Label("Settings", systemImage: "gearshape") }
-                        .help("Settings")
-                }
             }
         }
         .frame(minWidth: 860, minHeight: 580)
+    }
+
+    @ViewBuilder
+    func settingsPane(_ s: DashboardSection) -> some View {
+        switch s {
+        case .charging:
+            if let helper {
+                ChargingSettingsView(helper: helper, nativeLimit: state.chargeLimit, isPro: state.isPro).formStyle(.grouped)
+            }
+        case .notifications:
+            NotificationSettingsView(isPro: state.isPro).formStyle(.grouped)
+        case .general:
+            if let helper { GeneralSettingsView(helper: helper, updates: updates) }
+        case .pro:
+            if let license { LicenseSettingsView(license: license).formStyle(.grouped) }
+        default:
+            EmptyView()
+        }
     }
 }
 
@@ -114,10 +153,10 @@ public struct DashboardSectionContent: View {
         case .overview: OverviewPane(state: state, actions: actions).padding(24)
         case .apps: AppsPane(state: state, actions: actions).padding(24)
         case .history: HistoryPane(state: state).padding(24)
-        case .report: ReportContent(state: state, isPro: state.isPro, openPro: actions.openSettings)
+        case .report: ReportContent(state: state, isPro: state.isPro, openPro: actions.openPro)
         case .battery: BatteryPane(state: state).padding(24)
-        case .charging:
-            Text("Charge control lives in Settings → Charging.").foregroundStyle(.secondary).padding(24)
+        default:
+            EmptyView()
         }
     }
 }
@@ -152,7 +191,7 @@ struct OverviewPane: View {
             HStack(alignment: .top, spacing: 16) {
                 Card("Insights") {
                     if !state.isPro {
-                        ProUpsell(count: state.insights.count, openSettings: actions.openSettings)
+                        ProUpsell(count: state.insights.count, openSettings: actions.openPro)
                     } else if state.insights.isEmpty {
                         Label("Nothing is using unusual power.", systemImage: "checkmark.seal.fill")
                             .foregroundStyle(.green).font(.callout)
