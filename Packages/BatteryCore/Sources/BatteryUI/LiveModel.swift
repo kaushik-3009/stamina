@@ -73,6 +73,7 @@ public final class LiveModel {
         return planChecked.pro
     }
     private var sleepStart: (time: Date, percent: Int, plugged: Bool)?
+    private let usage = UsageTracker()
     private var observers: [NSObjectProtocol] = []
 
     /// Updated by the app from the helper; drives the "Sailing" state and insights.
@@ -84,6 +85,7 @@ public final class LiveModel {
     public static let foregroundInterval: TimeInterval = 2
 
     public init(storeURL: URL? = HistoryStore.defaultURL) {
+        ScreenCalibration.load()
         do {
             recorder = Recorder(store: try HistoryStore(url: storeURL))
         } catch {
@@ -94,6 +96,31 @@ public final class LiveModel {
         refreshSlowData()
         schedule()
         observeSleep()
+        backfillWakes()
+    }
+
+    /// Sleeps recorded before Stamina read the sleep log: fill in their background wakes.
+    private func backfillWakes() {
+        guard let store = recorder?.store,
+              let recent = try? store.sleepSessions(since: Date().addingTimeInterval(-3 * 86_400)) else { return }
+        let missing = recent.filter { $0.darkWakes == 0 && $0.hours >= 1 }
+        guard !missing.isEmpty else { return }
+        Task.detached(priority: .background) { [weak self] in
+            var filled: [SleepSession] = []
+            guard let log = SleepLog.readText() else { return }
+            for var s in missing {
+                let sum = SleepLog.summarize(log, from: s.start, to: s.end)
+                guard sum.darkWakes > 0 else { continue }
+                s.darkWakes = sum.darkWakes; s.darkSeconds = sum.seconds; s.wakeCause = sum.mainCause
+                filled.append(s)
+            }
+            guard !filled.isEmpty else { return }
+            let done = filled
+            await MainActor.run {
+                for s in done { try? self?.recorder?.store.insert(s) }
+                self?.refreshSlowData()
+            }
+        }
     }
 
     // MARK: Sleep tracking (overnight drain)
@@ -122,6 +149,18 @@ public final class LiveModel {
                                    wakeReason: SystemStateReader.read().lastWakeReason)
         try? recorder?.store.insert(session)
         refreshSlowData()
+        // The sleep log is a few MB: read it off the main thread, then fill in the wakes.
+        Task.detached(priority: .utility) { [weak self] in
+            guard let log = SleepLog.read(from: session.start, to: session.end) else { return }
+            var s = session
+            s.darkWakes = log.darkWakes
+            s.darkSeconds = log.seconds
+            s.wakeCause = log.mainCause
+            await MainActor.run {
+                try? self?.recorder?.store.insert(s)
+                self?.refreshSlowData()
+            }
+        }
     }
 
     private func schedule() {
@@ -152,6 +191,7 @@ public final class LiveModel {
         let appWatts = s.liveApps.isEmpty ? recentAppWatts : s.liveApps.reduce(0) { $0 + $1.watts }
         s.breakdown = InsightEngine.breakdown(breakdownInput, liveAppWatts: appWatts)
         state = s
+        usage.tick(battery: s.battery, adapterWatts: s.adapterWatts, store: recorder.store)
 
         // History, 24 h totals and the charge limit change slowly.
         if wrote || looking && Date().timeIntervalSince(lastSlowRefresh) > 30 {
@@ -210,13 +250,21 @@ public final class LiveModel {
         var buckets: [Int: WidgetSnapshot.Point] = [:]
         for h in s.history { buckets[Int(h.time.timeIntervalSince1970 / 900)] = .init(t: h.time, p: h.percent) }
         let history = buckets.keys.sorted().compactMap { buckets[$0] }
-        return WidgetSnapshot(updated: Date(), percent: b.percent, mode: mode, status: s.statusLine,
+        var snap = WidgetSnapshot(updated: Date(), percent: b.percent, mode: mode, status: s.statusLine,
                               minutesLeft: minutes, watts: s.systemWatts, limit: s.effectiveLimit,
                               topApps: apps.map { .init(name: $0.name, watts: $0.watts) },
                               health: b.health, cycles: b.cycleCount, temperature: b.temperature,
                               adapterWatts: s.adapterWatts,
                               insight: isPro ? s.insights.first(where: { $0.severity != .info })?.title : nil,
                               history: history.isEmpty ? nil : history)
+        // Weekly numbers, once there's something to say.
+        if let held = s.limitSavings?.heldHours ?? s.weeklyDigest?.savings?.heldHours, held >= 1 || s.weeklyDigest != nil {
+            let d = s.weeklyDigest
+            snap.week = .init(heldHours: d?.savings?.heldHours ?? held, charges: d?.charges,
+                              macWh: d.map(\.macWh).flatMap { $0 >= 1 ? $0 : nil },
+                              topApp: d?.topApps.first.map { SystemTasks.displayName($0.name) })
+        }
+        return snap
     }
 
     /// Saves a 64 px PNG of an app's icon where the sandboxed widget can read it.
@@ -267,16 +315,25 @@ public final class LiveModel {
         if looking, Date().timeIntervalSince(bluetoothRead) > 300 { readBluetoothDevices() }
         if let totals = try? store.topApps(since: since, limit: 25) {
             let span = max(60, Date().timeIntervalSince(s.history.first?.time ?? since))
-            s.dayApps = totals.map { .init(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span,
-                                           energyWh: $0.joules / 3600) }
+            let focus = (try? store.focusSeconds(from: since, to: Date())) ?? [:]
+            s.dayApps = totals.map {
+                var row = DashboardState.AppRow(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span,
+                                                energyWh: $0.joules / 3600)
+                row.hoursUsed = focus[$0.app].map { Double($0) / 3600 }
+                return row
+            }
         }
         if looking, Date().timeIntervalSince(weekAppsBuilt) > 600 || s.weekApps.isEmpty {
             weekAppsBuilt = Date()
             let weekStart = Date().addingTimeInterval(-7 * 86_400)
             let first = max(weekStart, ((try? store.earliestTime()) ?? nil) ?? weekStart)
             let span = max(60, Date().timeIntervalSince(first))
+            let focus = (try? store.focusSeconds(from: weekStart, to: Date())) ?? [:]
             s.weekApps = ((try? store.topApps(since: weekStart, limit: 25)) ?? []).map {
-                .init(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span, energyWh: $0.joules / 3600)
+                var row = DashboardState.AppRow(name: $0.app, bundlePath: Self.bundleGuess($0.app), watts: $0.joules / span,
+                                                energyWh: $0.joules / 3600)
+                row.hoursUsed = focus[$0.app].map { Double($0) / 3600 }
+                return row
             }
         }
         // Only apps the user recognises; daemons hold short internal assertions.
@@ -309,6 +366,11 @@ public final class LiveModel {
         if let h = b.health {
             try? store.recordHealth(HealthPoint(day: now, health: h, cycles: b.cycleCount))
         }
+        if looking {
+            s.healthHistory = (try? store.healthHistory()) ?? []
+            s.chargers = (try? store.chargers()) ?? []
+        }
+        s.limitSince = Self.trackLimitSince(s.effectiveLimit, now: now, historyStart: (try? store.earliestTime()) ?? nil)
         s.healthForecast = HealthForecaster.forecast(history: (try? store.healthHistory()) ?? [], current: b, now: now)
     }
 
@@ -380,7 +442,15 @@ public final class LiveModel {
             d.fullWh = i.fullWh
             d.historyDays = i.historyDays
             s.weeklyDigest = WeeklyDigestBuilder.build(d)
+            let weekAgoNow = now.addingTimeInterval(-7 * 86_400)
+            unplugPattern = UnplugPattern.learn(unplugs: (try? store.unplugs(since: now.addingTimeInterval(-28 * 86_400))) ?? [],
+                                                now: now)
+            useCosts = AppUseCost.build(apps: (try? store.topApps(from: weekAgoNow, to: now, limit: 60)) ?? [],
+                                        focusSeconds: (try? store.focusSeconds(from: weekAgoNow, to: now)) ?? [:])
         }
+        i.useCosts = useCosts
+        i.unplugPattern = unplugPattern
+        i.topUpScheduled = s.helper?.config.topUp != nil
 
         // What's different today: today vs the previous week, per awake hour.
         if now.timeIntervalSince(todayDiffBuilt) > 600 || s.todayDiff == nil {
@@ -397,6 +467,8 @@ public final class LiveModel {
             d.historyDays = i.historyDays
             s.todayDiff = TodayDiffBuilder.build(d)
         }
+        i.todayMacWatts = s.todayDiff?.todayMacWatts
+        i.usualMacWatts = s.todayDiff?.usualMacWatts
 
         // Real apps (with a bundle) drawing power but showing no windows.
         let windowed = WindowList.appsWithWindows()
@@ -411,8 +483,23 @@ public final class LiveModel {
         s.breakdown = InsightEngine.breakdown(i, liveAppWatts: appWatts)
     }
 
+    /// When the charge limit was first turned on (and has stayed on).
+    /// A limit already on before this was tracked has no known start, so no marker.
+    static func trackLimitSince(_ limit: Int, now: Date, historyStart: Date?) -> Date? {
+        let key = "limitOnSince", d = UserDefaults.standard
+        if limit >= 100 { d.set(Date.distantFuture, forKey: key); return nil }
+        let stored = d.object(forKey: key) as? Date
+        if let t = stored, t != .distantFuture { return t == .distantPast ? nil : t }
+        // Never seen before on a Mac with older history: unknown start.
+        let unknown = stored == nil && (historyStart.map { now.timeIntervalSince($0) > 86_400 } ?? false)
+        d.set(unknown ? Date.distantPast : now, forKey: key)
+        return unknown ? nil : now
+    }
+
     private var todayDiffBuilt = Date.distantPast
     private var digestBuilt = Date.distantPast
+    private var useCosts: [AppUseCost] = []
+    private var unplugPattern: UnplugPattern?
 
     // MARK: Accessories
 

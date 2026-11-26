@@ -10,13 +10,16 @@ public struct HourDetail: Sendable, Equatable {
     public var maxPercent: Int
     public var dischargeWh: Double
     public var brightness: Double?
+    /// Energy the whole Mac used this hour, from the battery or the charger.
+    public var systemWh: Double
     public init(start: Date, minutes: Int, batteryMinutes: Int, chargingMinutes: Int, avgPercent: Double,
-                minPercent: Int, maxPercent: Int, dischargeWh: Double, brightness: Double?) {
+                minPercent: Int, maxPercent: Int, dischargeWh: Double, brightness: Double?, systemWh: Double = 0) {
         self.start = start; self.minutes = minutes; self.batteryMinutes = batteryMinutes
         self.chargingMinutes = chargingMinutes; self.avgPercent = avgPercent; self.minPercent = minPercent
         self.maxPercent = maxPercent; self.dischargeWh = dischargeWh; self.brightness = brightness
+        self.systemWh = systemWh
     }
-    var pluggedMinutes: Int { max(0, minutes - batteryMinutes) }
+    public var pluggedMinutes: Int { max(0, minutes - batteryMinutes) }
 }
 
 /// Long-range picture of how this Mac's battery is used and charged.

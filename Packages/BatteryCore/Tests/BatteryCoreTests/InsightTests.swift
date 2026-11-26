@@ -65,7 +65,7 @@ struct InsightTests {
         i.baselineAppsPerDay = [AppTotal(app: "mediaanalysisd", joules: 1_800, cpuSeconds: 0, wakeups: 0),
                                 AppTotal(app: "tiny", joules: 50, cpuSeconds: 0, wakeups: 0)]
         let s = InsightEngine.insights(i).first { $0.id.hasPrefix("spike-") }
-        #expect(s?.title == "Photos analysis used 10% of your battery today")
+        #expect(s?.title == "Photos analysis used 10% of a full charge today")
         #expect(s?.detail.contains("Usually about 1%") == true)
         #expect(!ids(i).contains("spike-tiny"))          // 12× of nothing is not news
     }

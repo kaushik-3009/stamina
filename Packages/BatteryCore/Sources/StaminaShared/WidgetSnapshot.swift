@@ -34,6 +34,20 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public var adapterWatts: Double?
     public var insight: String?          // most important insight title
     public var history: [Point]?         // last 24 h, ~15 min apart
+    public var week: Week?
+
+    /// The last seven days, for the larger widgets.
+    public struct Week: Codable, Sendable, Equatable {
+        /// Hours held below full on the charger.
+        public var heldHours: Double
+        /// Battery used, in full charges, and what the whole Mac used (Wh).
+        public var charges: Double?
+        public var macWh: Double?
+        public var topApp: String?
+        public init(heldHours: Double, charges: Double?, macWh: Double?, topApp: String?) {
+            self.heldHours = heldHours; self.charges = charges; self.macWh = macWh; self.topApp = topApp
+        }
+    }
 
     public init(updated: Date, percent: Int, mode: Mode, status: String, minutesLeft: Int?,
                 watts: Double?, limit: Int, topApps: [App], health: Double? = nil, cycles: Int? = nil,
@@ -111,10 +125,13 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
             let p = h > 14 ? 80 : h > 9 ? Int(80 - (14 - h) * 3) : h > 7 ? Int(65 + (9 - h) * 7) : Int(79 - (7 - h) * 1)
             return Point(t: now.addingTimeInterval(-h * 3600), p: max(5, min(100, p)))
         }
-        return WidgetSnapshot(
+        let snap = WidgetSnapshot(
             updated: now, percent: 72, mode: .onBattery, status: "On battery · 5 h 20 m left",
             minutesLeft: 320, watts: 6.4, limit: 80,
             topApps: [.init(name: "Safari", watts: 1.8), .init(name: "Xcode", watts: 1.1), .init(name: "Mail", watts: 0.3)],
             health: 0.94, cycles: 212, temperature: 31, insight: "Safari is using a lot of power", history: hist)
+        var p = snap
+        p.week = Week(heldHours: 34, charges: 2.4, macWh: 310, topApp: "Safari")
+        return p
     }()
 }

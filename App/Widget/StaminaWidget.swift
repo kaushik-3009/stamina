@@ -69,7 +69,7 @@ extension WidgetSnapshot {
         switch mode {
         case .onBattery: "On battery"
         case .charging: "Charging"
-        case .held: limit < 100 ? "Held at \(limit)%" : "Not charging"
+        case .held: limit < 100 ? "On charger at \(limit)%" : "Not charging"
         case .sailing: "Paused at limit"
         case .full: "Charged"
         }
@@ -80,7 +80,8 @@ extension WidgetSnapshot {
         switch mode {
         case .onBattery: minutesLeft.map { "\(Self.duration($0)) left" } ?? "Estimating…"
         case .charging: minutesLeft.map { limit < 100 ? "\(limit)% in \(Self.duration($0))" : "Full in \(Self.duration($0))" } ?? "Estimating…"
-        case .held, .sailing, .full: "On power adapter"
+        case .held: limit < 100 ? "Battery resting" : "On power adapter"
+        case .sailing, .full: "On power adapter"
         }
     }
 
@@ -182,6 +183,23 @@ struct AppRows: View {
     }
 }
 
+/// "This week": hours held below full on the charger and battery used.
+struct WeekRow: View {
+    let w: WidgetSnapshot.Week
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("This week").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            if w.heldHours >= 1 { Stat(icon: "powerplug.fill", text: "\(Int(w.heldHours.rounded())) h held") }
+            if let c = w.charges, c >= 0.1 {
+                Stat(icon: "battery.75percent", text: c >= 1.5 ? String(format: "%.1f charges", c) : "\(Int((c * 100).rounded()))% used")
+            } else if let wh = w.macWh {
+                Stat(icon: "bolt", text: "\(Int(wh.rounded())) Wh")
+            }
+            if let a = w.topApp { Stat(icon: "app", text: a) }
+        }
+    }
+}
+
 struct Stat: View {
     let icon: String
     let text: String
@@ -264,9 +282,9 @@ struct MediumView: View {
             SmallView(entry: entry, s: s).frame(width: 128)
             VStack(alignment: .leading, spacing: 7) {
                 Text("Using power").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                AppRows(apps: s.topApps, limit: 3)
+                AppRows(apps: s.topApps, limit: s.week == nil ? 3 : 2)
                 Spacer(minLength: 0)
-                StatsRow(s: s)
+                if let w = s.week { WeekRow(w: w) } else { StatsRow(s: s) }
             }
         }
     }
@@ -304,8 +322,9 @@ struct LargeView: View {
                 .background(RoundedRectangle(cornerRadius: 7).fill(.orange.opacity(0.1)))
             }
             Text("Using power").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            AppRows(apps: s.topApps, limit: s.insight == nil ? 5 : 4)
+            AppRows(apps: s.topApps, limit: (s.insight == nil ? 5 : 4) - (s.week == nil ? 0 : 1))
             Spacer(minLength: 0)
+            if let w = s.week { WeekRow(w: w) }
             StatsRow(s: s)
         }
     }

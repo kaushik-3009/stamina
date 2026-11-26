@@ -15,6 +15,8 @@ public struct DashboardState: Sendable, Equatable {
         public var gpuWatts: Double = 0
         /// Total energy over the range (24 h / 7 days lists).
         public var energyWh: Double?
+        /// Hours the app was in front over the range, for cost per hour of use.
+        public var hoursUsed: Double?
 
         public init(name: String, bundlePath: String? = nil, watts: Double, cpuPercent: Double = 0,
                     gpuWatts: Double = 0, energyWh: Double? = nil) {
@@ -52,6 +54,10 @@ public struct DashboardState: Sendable, Equatable {
     public var timeToLimit: Int?
     public var advice: ChargingAdvice?
     public var healthForecast: HealthForecast?
+    /// Daily health readings, chargers used, and when the charge limit went on.
+    public var healthHistory: [HealthPoint] = []
+    public var chargers: [ChargerRecord] = []
+    public var limitSince: Date?
     /// Two-week patterns for the Battery Report window.
     public var report: BatteryReport?
     /// Today compared with the previous week.

@@ -92,7 +92,7 @@ public enum SystemStateReader {
         return props?.takeRetainedValue() as? [String: Any] ?? [:]
     }
 
-    static func activeDisplays() -> (all: [CGDirectDisplayID], builtIn: CGDirectDisplayID?) {
+    public static func activeDisplays() -> (all: [CGDirectDisplayID], builtIn: CGDirectDisplayID?) {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return ([], nil) }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
@@ -109,7 +109,20 @@ public enum SystemStateReader {
         return unsafeBitCast(sym, to: GetBrightnessFn.self)
     }()
 
-    static func brightness(_ display: CGDirectDisplayID) -> Double? {
+    private typealias SetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
+    private static let setBrightnessFn: SetBrightnessFn? = {
+        guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
+              let sym = dlsym(h, "DisplayServicesSetBrightness") else { return nil }
+        return unsafeBitCast(sym, to: SetBrightnessFn.self)
+    }()
+
+    @discardableResult
+    public static func setBrightness(_ display: CGDirectDisplayID, _ value: Double) -> Bool {
+        guard let fn = setBrightnessFn else { return false }
+        return fn(display, Float(max(0, min(1, value)))) == 0
+    }
+
+    public static func brightness(_ display: CGDirectDisplayID) -> Double? {
         guard let fn = getBrightness else { return nil }
         var value: Float = 0
         return fn(display, &value) == 0 ? Double(value) : nil

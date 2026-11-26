@@ -66,10 +66,17 @@ public struct SleepSession: Sendable, Equatable {
     public var percentEnd: Int
     public var pluggedIn: Bool        // plugged in at either end → drain not meaningful
     public var wakeReason: String?
+    /// Background (dark) wakes during the sleep, the seconds they kept the Mac
+    /// up, and what caused most of them (from the system's sleep log).
+    public var darkWakes: Int
+    public var darkSeconds: Int
+    public var wakeCause: String?
 
-    public init(start: Date, end: Date, percentStart: Int, percentEnd: Int, pluggedIn: Bool, wakeReason: String?) {
+    public init(start: Date, end: Date, percentStart: Int, percentEnd: Int, pluggedIn: Bool, wakeReason: String?,
+                darkWakes: Int = 0, darkSeconds: Int = 0, wakeCause: String? = nil) {
         self.start = start; self.end = end; self.percentStart = percentStart
         self.percentEnd = percentEnd; self.pluggedIn = pluggedIn; self.wakeReason = wakeReason
+        self.darkWakes = darkWakes; self.darkSeconds = darkSeconds; self.wakeCause = wakeCause
     }
 
     public var hours: Double { end.timeIntervalSince(start) / 3600 }
@@ -97,7 +104,7 @@ public struct AppHour: Sendable, Equatable {
 public final class HistoryStore {
     private var db: OpaquePointer?
 
-    public static let schemaVersion: Int32 = 3
+    public static let schemaVersion: Int32 = 4
 
     /// Opens (or creates) the database. Pass nil for an in-memory store (tests, previews).
     public init(url: URL?) throws {
@@ -127,6 +134,22 @@ public final class HistoryStore {
             try exec("""
             CREATE TABLE IF NOT EXISTS health_daily (
                 day INTEGER PRIMARY KEY, health REAL NOT NULL, cycles INTEGER NOT NULL
+            );
+            """)
+        }
+        if version < 4 {
+            try exec("""
+            ALTER TABLE sleep_sessions ADD COLUMN dark_wakes INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE sleep_sessions ADD COLUMN dark_secs INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE sleep_sessions ADD COLUMN wake_cause TEXT;
+            CREATE TABLE IF NOT EXISTS app_focus (
+                ts INTEGER NOT NULL, app TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (ts, app)
+            ) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS unplugs (ts INTEGER PRIMARY KEY, percent INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS chargers (
+                key TEXT PRIMARY KEY, name TEXT NOT NULL, watts INTEGER NOT NULL, first_seen INTEGER NOT NULL,
+                last_seen INTEGER NOT NULL, peak_mw INTEGER NOT NULL DEFAULT 0, sessions INTEGER NOT NULL DEFAULT 1,
+                wireless INTEGER NOT NULL DEFAULT 0
             );
             """)
         }
@@ -325,15 +348,16 @@ public final class HistoryStore {
 
     public func insert(_ s: SleepSession) throws {
         try run("""
-            INSERT OR REPLACE INTO sleep_sessions (start, end, pct_start, pct_end, plugged, wake_reason)
-            VALUES (?,?,?,?,?,?)
+            INSERT OR REPLACE INTO sleep_sessions (start, end, pct_start, pct_end, plugged, wake_reason,
+              dark_wakes, dark_secs, wake_cause)
+            VALUES (?,?,?,?,?,?,?,?,?)
             """, [Int(s.start.timeIntervalSince1970), Int(s.end.timeIntervalSince1970),
-                  s.percentStart, s.percentEnd, s.pluggedIn, s.wakeReason])
+                  s.percentStart, s.percentEnd, s.pluggedIn, s.wakeReason, s.darkWakes, s.darkSeconds, s.wakeCause])
     }
 
     public func sleepSessions(since: Date) throws -> [SleepSession] {
         try query("""
-            SELECT start, end, pct_start, pct_end, plugged, wake_reason FROM sleep_sessions
+            SELECT start, end, pct_start, pct_end, plugged, wake_reason, dark_wakes, dark_secs, wake_cause FROM sleep_sessions
             WHERE end >= ? ORDER BY start
             """, [Int(since.timeIntervalSince1970)]) { st in
             SleepSession(start: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
@@ -341,7 +365,10 @@ public final class HistoryStore {
                          percentStart: Int(sqlite3_column_int(st, 2)),
                          percentEnd: Int(sqlite3_column_int(st, 3)),
                          pluggedIn: sqlite3_column_int(st, 4) != 0,
-                         wakeReason: sqlite3_column_type(st, 5) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 5)))
+                         wakeReason: sqlite3_column_type(st, 5) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 5)),
+                         darkWakes: Int(sqlite3_column_int(st, 6)),
+                         darkSeconds: Int(sqlite3_column_int(st, 7)),
+                         wakeCause: sqlite3_column_type(st, 8) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 8)))
         }
     }
 
@@ -368,10 +395,11 @@ public final class HistoryStore {
         let t = Int(since.timeIntervalSince1970)
         return try query("""
             SELECT ts, minutes, battery_minutes, charging_minutes, avg_percent, min_percent, max_percent,
-                   discharge_mwh, avg_brightness FROM hourly WHERE ts >= ?
+                   discharge_mwh, avg_brightness, COALESCE(avg_system_mw, 0) * minutes / 60.0 FROM hourly WHERE ts >= ?
             UNION ALL
             SELECT ts / 3600 * 3600, COUNT(*), SUM(1 - external), SUM(charging), AVG(percent), MIN(percent), MAX(percent),
-                   SUM(CASE WHEN battery_mw < 0 AND external = 0 THEN -battery_mw ELSE 0 END) / 60.0, AVG(brightness)
+                   SUM(CASE WHEN battery_mw < 0 AND external = 0 THEN -battery_mw ELSE 0 END) / 60.0, AVG(brightness),
+                   SUM(COALESCE(system_mw, 0)) / 60.0
             FROM samples WHERE ts >= ? GROUP BY ts / 3600
             ORDER BY 1
             """, [t, t]) { st in
@@ -383,7 +411,60 @@ public final class HistoryStore {
                        minPercent: Int(sqlite3_column_int(st, 5)),
                        maxPercent: Int(sqlite3_column_int(st, 6)),
                        dischargeWh: (Self.optDouble(st, 7) ?? 0) / 1000,
-                       brightness: Self.optDouble(st, 8))
+                       brightness: Self.optDouble(st, 8),
+                       systemWh: (Self.optDouble(st, 9) ?? 0) / 1000)
+        }
+    }
+
+    // MARK: - Focus time, unplugs, chargers
+
+    /// Seconds an app was frontmost, added to its hour.
+    public func addFocus(app: String, seconds: Int, at time: Date) throws {
+        guard seconds > 0 else { return }
+        try run("""
+            INSERT INTO app_focus (ts, app, seconds) VALUES (?,?,?)
+            ON CONFLICT(ts, app) DO UPDATE SET seconds = seconds + excluded.seconds
+            """, [Int(time.timeIntervalSince1970) / 3600 * 3600, app, seconds])
+    }
+
+    /// Frontmost seconds per app in [from, to).
+    public func focusSeconds(from: Date, to: Date) throws -> [String: Int] {
+        let rows = try query("SELECT app, SUM(seconds) FROM app_focus WHERE ts >= ? AND ts < ? GROUP BY app",
+                             [Int(from.timeIntervalSince1970) / 3600 * 3600, Int(to.timeIntervalSince1970)]) { st in
+            (String(cString: sqlite3_column_text(st, 0)), Int(sqlite3_column_int64(st, 1)))
+        }
+        return Dictionary(rows, uniquingKeysWith: +)
+    }
+
+    public func recordUnplug(at time: Date, percent: Int) throws {
+        try run("INSERT OR REPLACE INTO unplugs (ts, percent) VALUES (?,?)", [Int(time.timeIntervalSince1970), percent])
+    }
+
+    public func unplugs(since: Date) throws -> [Date] {
+        try query("SELECT ts FROM unplugs WHERE ts >= ? ORDER BY ts", [Int(since.timeIntervalSince1970)]) { st in
+            Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0)))
+        }
+    }
+
+    /// Notes a charger: a new session when `newSession`, and its highest draw seen.
+    public func recordCharger(_ c: ChargerRecord, newSession: Bool, at time: Date) throws {
+        try run("""
+            INSERT INTO chargers (key, name, watts, first_seen, last_seen, peak_mw, sessions, wireless)
+            VALUES (?,?,?,?,?,?,1,?)
+            ON CONFLICT(key) DO UPDATE SET last_seen = excluded.last_seen,
+              peak_mw = MAX(peak_mw, excluded.peak_mw), sessions = sessions + ?
+            """, [c.key, c.name, c.watts, Int(time.timeIntervalSince1970), Int(time.timeIntervalSince1970),
+                  Int((c.peakWatts * 1000).rounded()), c.wireless, newSession ? 1 : 0])
+    }
+
+    public func chargers() throws -> [ChargerRecord] {
+        try query("SELECT key, name, watts, first_seen, last_seen, peak_mw, sessions, wireless FROM chargers ORDER BY last_seen DESC", []) { st in
+            ChargerRecord(name: String(cString: sqlite3_column_text(st, 1)), watts: Int(sqlite3_column_int(st, 2)),
+                          wireless: sqlite3_column_int(st, 7) != 0,
+                          firstSeen: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 3))),
+                          lastSeen: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 4))),
+                          peakWatts: Double(sqlite3_column_int64(st, 5)) / 1000,
+                          sessions: Int(sqlite3_column_int(st, 6)))
         }
     }
 

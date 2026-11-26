@@ -46,7 +46,7 @@
   "redirects": [
     {
       "source": "/releases/Stamina.dmg",
-      "destination": "/releases/Stamina-0.9.3.dmg",
+      "destination": "/releases/Stamina-0.9.4.dmg",
       "permanent": false
     }
   ]

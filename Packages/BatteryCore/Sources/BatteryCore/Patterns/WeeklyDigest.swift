@@ -23,6 +23,11 @@ public struct WeeklyDigest: Sendable, Equatable {
     public var healthNow: Double?
     public var healthChange: Double?   // percentage points over the week
     public var lowDays: Int            // days that went below 20%
+    /// Energy the whole Mac used, from the charger or battery (Wh), hours awake
+    /// on the charger, and the change in Mac energy vs the week before.
+    public var macWh: Double = 0
+    public var pluggedHours: Double = 0
+    public var macChange: Double?
 
     public init(weekEnding: Date, batteryWh: Double, charges: Double?, batteryHours: Double, drainWatts: Double?,
                 change: Double?, topApps: [App], savings: LimitSavings?, healthNow: Double?, healthChange: Double?,
@@ -39,6 +44,9 @@ public struct WeeklyDigest: Sendable, Equatable {
             let used = c >= 1.5 ? String(format: "%.1f full charges", c) : "\(Int((c * 100).rounded()))% of a charge"
             return "You used \(used) on battery this week"
         }
+        if macWh >= 1 {
+            return "Your Mac used \(Int(macWh.rounded())) Wh this week, mostly on the charger"
+        }
         return "A week mostly on the charger"
     }
 
@@ -48,6 +56,12 @@ public struct WeeklyDigest: Sendable, Equatable {
         if let c = change, abs(c) >= 0.1 {
             out.append(c > 0 ? "\(Int((c * 100).rounded()))% more battery use than last week"
                              : "\(Int((-c * 100).rounded()))% less battery use than last week")
+        } else if let c = macChange, abs(c) >= 0.15 {
+            out.append(c > 0 ? "Your Mac used \(Int((c * 100).rounded()))% more energy than last week"
+                             : "Your Mac used \(Int((-c * 100).rounded()))% less energy than last week")
+        }
+        if pluggedHours >= 1, batteryHours >= 1 {
+            out.append("\(Int(pluggedHours.rounded())) h on the charger, \(Int(batteryHours.rounded())) h on battery")
         }
         if let a = topApps.first, a.share >= 0.1 {
             out.append("\(SystemTasks.displayName(a.name)) used the most power (\(Int((a.share * 100).rounded()))%)")
@@ -99,7 +113,10 @@ public enum WeeklyDigestBuilder {
         let before = health.last { $0.day <= weekAgo }?.health
         let lowDays = Set(week.filter { $0.minPercent < 20 }.map { Calendar.current.startOfDay(for: $0.start) }).count
 
-        return WeeklyDigest(
+        let macWh = week.reduce(0) { $0 + $1.systemWh }
+        let prevMac = prev.reduce(0) { $0 + $1.systemWh }
+        let macChange: Double? = i.historyDays >= 14 && prevMin >= 3 * 24 * 60 / 2 && prevMac > 20 ? macWh / prevMac - 1 : nil
+        var digest = WeeklyDigest(
             weekEnding: i.now, batteryWh: wh,
             charges: i.fullWh.flatMap { $0 > 1 ? wh / $0 : nil },
             batteryHours: Double(batteryMin) / 60,
@@ -108,5 +125,9 @@ public enum WeeklyDigestBuilder {
             savings: LimitSavingsBuilder.build(hours: week, since: weekAgo, now: i.now),
             healthNow: now, healthChange: (now != nil && before != nil) ? (now! - before!) * 100 : nil,
             lowDays: lowDays)
+        digest.macWh = macWh
+        digest.pluggedHours = Double(week.reduce(0) { $0 + $1.pluggedMinutes }) / 60
+        digest.macChange = macChange
+        return digest
     }
 }

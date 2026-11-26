@@ -13,6 +13,8 @@ public struct PopoverActions {
     public var keyboardLightOff: () -> Void = {}
     /// Charge to a target until a time (calendar advice).
     public var topUp: (Int, Date) -> Void = { _, _ in }
+    /// Sets a weekly top-up schedule (weekdays, ready-by hour and minute).
+    public var scheduleTopUp: (Set<Int>, Int, Int) -> Void = { _, _, _ in }
     /// Opens the full Stamina window.
     public var openDashboard: () -> Void = {}
     /// One app's last week (nil when there's no history).
@@ -35,6 +37,7 @@ public struct PopoverActions {
         case .quitApp(let name): quitApp(name)
         case .keyboardLightOff: keyboardLightOff()
         case .topUp(let target, let until): topUp(target, until)
+        case .scheduleTopUp(let days, let h, let m): scheduleTopUp(days, h, m)
         }
     }
 }
@@ -507,6 +510,7 @@ struct InsightList: View {
         case .quitApp(let name): "Quit \(name)"
         case .keyboardLightOff: "Turn off keyboard light"
         case .topUp(let t, _): "Charge to \(t)%"
+        case .scheduleTopUp: "Schedule top-up"
         }
     }
 

@@ -22,6 +22,9 @@ public struct TodayDiff: Sendable, Equatable {
     /// Average draw on battery today and on a usual day (W).
     public var todayWatts: Double?
     public var usualWatts: Double?
+    /// What the whole Mac drew per awake hour, on the charger or battery (W).
+    public var todayMacWatts: Double?
+    public var usualMacWatts: Double?
     /// The headline: e.g. "Draining 35% faster than usual".
     public var headline: String
     public var lines: [Line]
@@ -29,6 +32,9 @@ public struct TodayDiff: Sendable, Equatable {
     public init(todayWatts: Double?, usualWatts: Double?, headline: String, lines: [Line]) {
         self.todayWatts = todayWatts; self.usualWatts = usualWatts; self.headline = headline; self.lines = lines
     }
+
+    /// For the widget and digest: "Draining 20% faster" or "Working 30% harder".
+    public var isTypical: Bool { headline == "A typical day so far" }
 }
 
 public enum TodayDiffBuilder {
@@ -55,6 +61,8 @@ public enum TodayDiffBuilder {
         // Drain on battery.
         let todayW = batteryWatts(i.todayHours, minMinutes: 20)
         let usualW = batteryWatts(i.baselineHours, minMinutes: 120)
+        let todayMac = macWatts(i.todayHours, minMinutes: 45)
+        let usualMac = macWatts(i.baselineHours, minMinutes: 6 * 60)
 
         // Screen brightness (weighted by minutes).
         if let tb = brightness(i.todayHours), let ub = brightness(i.baselineHours), abs(tb - ub) >= 0.15 {
@@ -101,7 +109,9 @@ public enum TodayDiffBuilder {
                 if rate >= max(u * 2, u + 0.5) {
                     lines.append(.init(id: "sleep", icon: "moon.zzz", title: "Lost more charge asleep",
                                        detail: "\(String(format: "%.1f", rate))% an hour last sleep vs \(String(format: "%.1f", u))% usually."
-                                           + (s.wakeReason.map { " Woken by \($0)." } ?? ""),
+                                           + (s.darkWakes >= 3 && s.wakeCause != nil
+                                              ? " Woke \(s.darkWakes) times, mostly for \(s.wakeCause!)."
+                                              : s.wakeReason.map { " Woken by \($0)." } ?? ""),
                                        direction: .more, watts: 0.3))
                 }
             }
@@ -116,16 +126,33 @@ public enum TodayDiffBuilder {
             if r >= 1.15 { headline = "Draining \(Int(((r - 1) * 100).rounded()))% faster than usual" }
             else if r <= 0.87 { headline = "Draining \(Int(((1 - r) * 100).rounded()))% slower than usual" }
             else { headline = "A typical day so far" }
+        } else if let t = todayMac, let u = usualMac, u > 1 {
+            // Mostly on the charger: compare what the Mac itself draws.
+            let r = t / u
+            if r >= 1.2 { headline = "Working \(Int(((r - 1) * 100).rounded()))% harder than usual" }
+            else if r <= 0.83 { headline = "Working \(Int(((1 - r) * 100).rounded()))% lighter than usual" }
+            else { headline = "A typical day so far" }
         } else {
             headline = lines.isEmpty ? "A typical day so far" : "Today so far"
         }
-        return TodayDiff(todayWatts: todayW, usualWatts: usualW, headline: headline, lines: lines)
+        var diff = TodayDiff(todayWatts: todayW, usualWatts: usualW, headline: headline, lines: lines)
+        diff.todayMacWatts = todayMac
+        diff.usualMacWatts = usualMac
+        return diff
     }
 
     static func batteryWatts(_ hours: [HourDetail], minMinutes: Int) -> Double? {
         let mins = hours.reduce(0) { $0 + $1.batteryMinutes }
         guard mins >= minMinutes else { return nil }
         return hours.reduce(0) { $0 + $1.dischargeWh } / (Double(mins) / 60)
+    }
+
+    /// Average power of the whole Mac while awake, plugged in or not.
+    public static func macWatts(_ hours: [HourDetail], minMinutes: Int) -> Double? {
+        let rated = hours.filter { $0.systemWh > 0 }
+        let mins = rated.reduce(0) { $0 + $1.minutes }
+        guard mins >= minMinutes else { return nil }
+        return rated.reduce(0) { $0 + $1.systemWh } / (Double(mins) / 60)
     }
 
     static func brightness(_ hours: [HourDetail]) -> Double? {

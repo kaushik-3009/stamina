@@ -47,6 +47,9 @@ func main() {
                to: out.appendingPathComponent("live-window-overview.png"))
         render(DashboardSectionContent(section: .history, state: model.state).frame(width: 1000), dark: true,
                to: out.appendingPathComponent("live-window-history.png"))
+        render(DashboardSectionContent(section: .battery, state: model.state).frame(width: 840), dark: false,
+               to: out.appendingPathComponent("live-window-battery.png"))
+        render(PopoverView(state: model.state), dark: true, to: out.appendingPathComponent("live-website.png"))
         return
     }
 

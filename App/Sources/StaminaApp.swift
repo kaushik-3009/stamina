@@ -1,6 +1,7 @@
 import AppKit
 import BatteryCore
 import BatteryUI
+import Licensing
 import SwiftUI
 
 @main
@@ -152,6 +153,15 @@ enum AppActions {
             openDashboard: { show(.overview) }
         )
         a.openPro = { show(.pro) }
+        a.scheduleTopUp = { days, hour, minute in
+            // A Pro feature: without Pro, show what it is instead.
+            guard LicenseStore().plan().isPro else { show(.pro); return }
+            Task {
+                await helper.update { c in c.topUp = .init(weekdays: days, hour: hour, minute: minute) }
+                model.helperStatus = helper.status
+                show(.charging)
+            }
+        }
         a.appDetail = { model.appDetail($0) }
         a.exportCSV = { kind in CSVSaver.save(model.exportCSV(kind), kind: kind) }
         return a

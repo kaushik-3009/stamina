@@ -46,8 +46,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Stamina
-        CFBundleShortVersionString: "0.9.3"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "0.9.4"
+        CFBundleVersion: "6"
         LSUIElement: true                 # menu bar only, no Dock icon
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: ""
@@ -80,8 +80,8 @@ targets:
       path: App/Widget/Info.plist
       properties:
         CFBundleDisplayName: Stamina
-        CFBundleShortVersionString: "0.9.3"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "0.9.4"
+        CFBundleVersion: "6"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

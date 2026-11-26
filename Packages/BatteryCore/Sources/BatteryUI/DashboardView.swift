@@ -347,7 +347,8 @@ struct AppTable: View {
                 if range == .now { Text("CPU").frame(width: 56, alignment: .trailing) }
                 else { Text("Energy").frame(width: 72, alignment: .trailing) }
                 Text("Share").frame(width: 56, alignment: .trailing)
-                Text("Battery/h").frame(width: 72, alignment: .trailing)
+                Text(range == .now ? "Battery/h" : "Per hour used").frame(width: 92, alignment: .trailing)
+                    .help(range == .now ? "Battery per hour at this rate" : "Battery per hour the app is in front, background work included")
                 Color.clear.frame(width: 8)
             }
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -407,7 +408,7 @@ struct AppTableRow: View {
             }
             Text(share < 0.01 ? "<1%" : String(format: "%.0f%%", share * 100))
                 .foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
-            Text(perHour).foregroundStyle(.secondary).frame(width: 72, alignment: .trailing)
+            Text(perHour).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
             Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary).opacity(hover ? 1 : 0.35)
         }
@@ -421,6 +422,12 @@ struct AppTableRow: View {
 
     var perHour: String {
         guard let wh = fullWh, wh > 1 else { return "—" }
+        if range != .now {
+            // Cost per hour of use: energy over the time the app was in front.
+            guard let h = app.hoursUsed, h >= 0.25, let e = app.energyWh else { return "—" }
+            let p = e / h / wh * 100
+            return p < 0.5 ? "<1%" : String(format: "%.0f%%", p)
+        }
         let p = app.watts / wh * 100
         return p < 0.5 ? "<1%" : String(format: "%.0f%%", p)
     }
@@ -536,6 +543,9 @@ struct BatteryPane: View {
                         Text(h.basis).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if state.healthHistory.count >= 3 {
+                    HealthTimelineCard(points: state.healthHistory, limitSince: state.limitSince)
+                }
                 HStack(alignment: .top, spacing: 16) {
                     Card("Capacity") {
                         InfoRow("Full charge", b.fullChargeCapacity.map { "\($0) mAh" })
@@ -551,6 +561,7 @@ struct BatteryPane: View {
                     }
                 }
                 if !state.devices.isEmpty { DevicesCard(devices: state.devices) }
+                ScreenCalibrationCard()
                 Card("Charger") {
                     if let check = state.chargerCheck { ChargerCheckView(check: check) }
                     if let a = b.adapter, state.isPluggedIn {
@@ -562,6 +573,10 @@ struct BatteryPane: View {
                     } else {
                         Text("Not plugged in.").foregroundStyle(.secondary)
                     }
+                }
+                if !state.chargers.isEmpty {
+                    ChargersCard(chargers: state.chargers,
+                                 current: state.isPluggedIn ? b.adapter.flatMap { ChargerRecord.from($0, peak: nil)?.key } : nil)
                 }
             } else {
                 Text(state.error ?? "Reading battery…").foregroundStyle(.secondary)

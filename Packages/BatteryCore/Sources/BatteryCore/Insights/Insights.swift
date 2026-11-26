@@ -21,6 +21,8 @@ public struct Insight: Sendable, Equatable, Identifiable {
         case keyboardLightOff
         /// Charge to `target`% until `until`, then go back to the usual limit.
         case topUp(target: Int, until: Date)
+        /// Set a weekly top-up schedule ready by this time.
+        case scheduleTopUp(weekdays: Set<Int>, hour: Int, minute: Int)
     }
 
     public init(id: String, severity: Severity, icon: String, title: String, detail: String, action: Action? = nil) {
@@ -33,6 +35,7 @@ public struct Insight: Sendable, Equatable, Identifiable {
         for p in ["runaway-", "spike-", "background"] where id.hasPrefix(p) {
             return "app:" + id.dropFirst(p.count)
         }
+        if id.hasPrefix("drain-") || id.hasPrefix("mac-") { return "pace" }
         return id
     }
 }
@@ -92,6 +95,15 @@ public struct InsightInput: Sendable {
     public var devices: [DeviceBattery] = []
     /// Charger verdict, when plugged in.
     public var chargerVerdict: ChargerCheck.Verdict?
+    /// What the whole Mac draws per awake hour, on the charger or battery:
+    /// today and on a usual day of the past week (W).
+    /// When the Mac usually comes off the charger, and whether a top-up is already scheduled.
+    public var unplugPattern: UnplugPattern?
+    public var topUpScheduled = false
+    /// Cost per hour in front, for apps used this week.
+    public var useCosts: [AppUseCost] = []
+    public var todayMacWatts: Double?
+    public var usualMacWatts: Double?
     public var now = Date()
 
     public init() {}
@@ -104,8 +116,12 @@ public enum InsightEngine {
     /// panel: ~0.6 W at minimum, ~5 W at full. An estimate; refined per model later.
     public static func displayWatts(brightness: Double?, lidClosed: Bool) -> Double {
         guard let b = brightness, !lidClosed, b > 0 else { return 0 }
-        return 0.6 + 4.4 * b * b
+        return 0.6 + displaySlope * b * b
     }
+
+    public static let defaultDisplaySlope = 4.4
+    /// Watts from minimum to full brightness; measured per Mac when the user runs the screen check.
+    nonisolated(unsafe) public static var displaySlope = defaultDisplaySlope
 
     public static func breakdown(_ i: InsightInput, liveAppWatts: Double) -> PowerBreakdown? {
         guard let total = i.systemWatts, total > 0 else { return nil }
@@ -131,10 +147,10 @@ public enum InsightEngine {
 
     public static func insights(_ i: InsightInput) -> [Insight] {
         let rules: [(InsightInput) -> Insight?] = [
-            runawayApp, systemTask, drainVsUsual, weakCharger, chargerAdvice, hotBattery, overnightDrain,
+            runawayApp, systemTask, drainVsUsual, macVsUsual, weakCharger, chargerAdvice, hotBattery, overnightDrain,
             brightnessTip, displayAwake, lowPowerTip, appSpike, busyGPU,
             backgroundApps, highChargeHabit, deepDischargeHabit, screenShare, heavyHours,
-            keyboardLight, accessoryLow, weekVsLastWeek, CalendarAdvisor.insight,
+            keyboardLight, accessoryLow, weekVsLastWeek, costliestToUse, learnedTopUp, CalendarAdvisor.insight,
         ]
         // One per topic: the first rule to speak wins (e.g. runaway beats spike for the same app).
         var seen = Set<String>()
@@ -188,6 +204,48 @@ public enum InsightEngine {
         return nil
     }
 
+    /// The Mac's own power today vs usual, whatever it runs on. Most Macs live
+    /// on the charger, where battery drain says nothing.
+    static func macVsUsual(_ i: InsightInput) -> Insight? {
+        guard hasWeek(i), let t = i.todayMacWatts, let u = i.usualMacWatts, u > 1 else { return nil }
+        let ratio = t / u
+        if ratio >= 1.35, t - u >= 1.5 {
+            var detail = "Averaging \(fmtW(t)) while awake today vs \(fmtW(u)) on a usual day, plugged in or not."
+            if let culprit = biggestIncrease(i) { detail += " Biggest change: \(culprit)." }
+            return Insight(id: "mac-high", severity: .info, icon: "chart.line.uptrend.xyaxis",
+                           title: "Your Mac is working \(Int(((ratio - 1) * 100).rounded()))% harder than usual", detail: detail)
+        }
+        if ratio <= 0.75, u - t >= 1.5 {
+            return Insight(id: "mac-low", severity: .info, icon: "leaf", title: "A lighter day than usual",
+                           detail: "Your Mac averages \(fmtW(t)) today vs \(fmtW(u)) usually.")
+        }
+        return nil
+    }
+
+    /// With a limit on, offer a top-up ready for when the Mac usually leaves the charger.
+    static func learnedTopUp(_ i: InsightInput) -> Insight? {
+        guard let p = i.unplugPattern, !i.topUpScheduled, i.limit < 95 else { return nil }
+        return Insight(id: "learned-topup", severity: .tip, icon: "calendar.badge.clock",
+                       title: "You usually unplug around \(p.summary)",
+                       detail: "Stamina can charge to 100% just before then and keep the \(i.limit)% limit the rest of the time, so you leave with a full battery.",
+                       action: .scheduleTopUp(weekdays: p.weekdays, hour: p.readyHour, minute: p.readyMinute))
+    }
+
+    /// The app that costs the most per hour of use, when it stands well apart.
+    static func costliestToUse(_ i: InsightInput) -> Insight? {
+        let used = i.useCosts.filter { $0.hoursUsed >= 2 }
+        guard used.count >= 3, let top = used.first, top.wattsPerHour >= 3 else { return nil }
+        let rest = used.dropFirst().map(\.wattsPerHour).sorted()
+        let median = rest[rest.count / 2]
+        guard top.wattsPerHour >= median * 2 else { return nil }
+        let name = SystemTasks.displayName(top.app)
+        let cost = batteryShare(top.wattsPerHour * 3600, i).map { "about \(pct($0)) of your battery" } ?? fmtW(top.wattsPerHour)
+        let times = top.wattsPerHour / max(median, 0.1)
+        return Insight(id: "use-cost", severity: .info, icon: "hourglass",
+                       title: "An hour of \(name) costs \(cost)",
+                       detail: "That's \(String(format: "%.0f", times))× a typical app you use. Measured over \(Int(top.hoursUsed.rounded())) h in front this week, background work included. Worth plugging in for long sessions.")
+    }
+
     /// App whose energy today grew most over its daily average.
     static func biggestIncrease(_ i: InsightInput) -> String? {
         let base = Dictionary(i.baselineAppsPerDay.map { ($0.app, $0.joules) }, uniquingKeysWith: +)
@@ -216,7 +274,7 @@ public enum InsightEngine {
         let task = SystemTasks.lookup(app)
         let usualText = usual < 0.01 ? "It barely runs on a usual day." : "Usually about \(pct(usual))."
         return Insight(id: "spike-\(app)", severity: .info, icon: task == nil ? "arrow.up.forward.app" : "gearshape.2",
-                       title: "\(task?.name ?? app) used \(pct(now)) of your battery today",
+                       title: "\(task?.name ?? app) used \(pct(now)) of a full charge today",
                        detail: usualText + (task.map { " " + $0.why } ?? ""))
     }
 
@@ -315,15 +373,37 @@ public enum InsightEngine {
               i.now.timeIntervalSince(s.end) < 3 * 3600 else { return nil }
         let lost = s.percentStart - s.percentEnd
         let rate = s.percentPerHour
-        let wake = s.wakeReason.map { " Last wake: \($0)." } ?? ""
         if rate > 1 {
+            var detail = "\(String(format: "%.1f", rate))%/h over \(String(format: "%.1f", s.hours)) h. Healthy sleep drain is under 1%/h."
+            if s.darkWakes >= 3, let cause = s.wakeCause {
+                detail += " It woke \(s.darkWakes) times in the background, mostly for \(cause). " + sleepAdvice(cause)
+            } else {
+                detail += " Bluetooth devices, network wakes or apps holding assertions are usual causes."
+                    + (s.wakeReason.map { " Last wake: \($0)." } ?? "")
+            }
             return Insight(id: "sleep-drain", severity: .warning, icon: "moon.zzz",
-                           title: "Lost \(lost)% while asleep",
-                           detail: "\(String(format: "%.1f", rate))%/h over \(String(format: "%.1f", s.hours)) h. Healthy sleep drain is under 1%/h. Bluetooth devices, network wakes or apps holding assertions are usual causes.\(wake)")
+                           title: "Lost \(lost)% while asleep", detail: detail)
+        }
+        var detail = "Sleep drain was \(String(format: "%.1f", rate))%/h."
+        if s.darkWakes >= 3, let cause = s.wakeCause {
+            detail += " It woke \(s.darkWakes) times in the background, mostly for \(cause)."
         }
         return Insight(id: "sleep-ok", severity: .info, icon: "moon",
-                       title: "Slept well: \(lost)% in \(String(format: "%.0f", s.hours)) h",
-                       detail: "Sleep drain was \(String(format: "%.1f", rate))%/h.")
+                       title: "Slept well: \(lost)% in \(String(format: "%.0f", s.hours)) h", detail: detail)
+    }
+
+    /// What to try for the usual cause of background wakes.
+    static func sleepAdvice(_ cause: String) -> String {
+        switch cause {
+        case "Bluetooth or Wi-Fi":
+            return "Turning Bluetooth off before closing the lid, or unpairing devices you no longer use, usually helps."
+        case "network activity":
+            return "Turning off Wake for network access in Battery settings stops most of these."
+        case "scheduled system tasks":
+            return "These are macOS chores like backups and updates. Leaving the Mac plugged in overnight lets them finish."
+        default:
+            return "Unplugging accessories before sleep can help."
+        }
     }
 
     static func keyboardLight(_ i: InsightInput) -> Insight? {
@@ -373,16 +453,17 @@ public enum InsightEngine {
     // MARK: Patterns (two-week history)
 
     static func backgroundApps(_ i: InsightInput) -> Insight? {
-        guard onBattery(i) else { return nil }
-        let apps = i.backgroundApps.filter { $0.watts >= 0.4 }.sorted { $0.watts > $1.watts }.prefix(3)
+        let bar = onBattery(i) ? 0.4 : 1.0
+        let apps = i.backgroundApps.filter { $0.watts >= bar }.sorted { $0.watts > $1.watts }.prefix(3)
         guard let first = apps.first else { return nil }
         let total = apps.reduce(0) { $0 + $1.watts }
         let names = apps.count == 1 ? first.name : apps.dropLast().map(\.name).joined(separator: ", ") + " and " + apps.last!.name
         var detail = "\(fmtW(total)) with no windows open."
-        if let total = i.systemWatts, let m = minutesGained(saving: apps.reduce(0) { $0 + $1.watts }, total: total, battery: i.battery), m >= 10 {
+        if onBattery(i), let total = i.systemWatts,
+           let m = minutesGained(saving: apps.reduce(0) { $0 + $1.watts }, total: total, battery: i.battery), m >= 10 {
             detail += " Quitting \(apps.count == 1 ? "it" : "them") would add about \(fmtMin(m))."
         }
-        return Insight(id: "background", severity: .tip, icon: "macwindow.on.rectangle",
+        return Insight(id: "background", severity: onBattery(i) ? .tip : .info, icon: "macwindow.on.rectangle",
                        title: "\(names) \(apps.count == 1 ? "is" : "are") running in the background", detail: detail,
                        action: apps.count == 1 ? .quitApp(first.name) : nil)
     }
