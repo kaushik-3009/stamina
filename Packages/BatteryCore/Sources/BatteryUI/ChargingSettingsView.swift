@@ -5,7 +5,6 @@ import SwiftUI
 struct ChargingSettingsView: View {
     let helper: HelperModel
     let nativeLimit: NativeChargeLimit?
-    let isPro: Bool
 
     @State private var draftLimit: Double = 80
     @State private var editing = false
@@ -74,8 +73,6 @@ struct ChargingSettingsView: View {
                     Stepper("Resume charging at \(c.resumeAt)%", value: Binding(
                         get: { c.sailRange }, set: { v in set { $0.sailRange = v } }),
                         in: ChargeConfig.sailRangeRange)
-                    .disabled(!isPro)
-                    if !isPro { ProBadge() }
                 }
                 Text("Below 80% macOS can't hold the battery, so Stamina runs on battery down to \(c.resumeAt)% and charges back up.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -86,14 +83,13 @@ struct ChargingSettingsView: View {
         }
 
         Section {
-            proRow("Heat protection") {
+            row("Heat protection") {
                 Toggle("Pause charging when hot", isOn: Binding(
                     get: { c.heatLimit != nil }, set: { on in set { $0.heatLimit = on ? 40 : nil } }))
             }
             if let h = c.heatLimit {
                 Stepper("Pause at \(h) °C", value: Binding(get: { h }, set: { v in set { $0.heatLimit = v } }),
                         in: ChargeConfig.heatLimitRange)
-                    .disabled(!isPro)
             }
         }
 
@@ -107,7 +103,7 @@ struct ChargingSettingsView: View {
             Text("Stamina turns it on when the rule applies and off when you plug in. Switching it yourself in the meantime is respected.")
                 .font(.caption).foregroundStyle(.secondary)
             if KeyboardBacklight.shared.isAvailable {
-                proRow("Keyboard light on battery") {
+                row("Keyboard light on battery") {
                     Picker("Keyboard light on battery", selection: $keyboard) {
                         ForEach(KeyboardOnBattery.allCases) { Text($0.title).tag($0.rawValue) }
                     }
@@ -117,25 +113,23 @@ struct ChargingSettingsView: View {
         }
 
         Section {
-            proRow("Top-up schedule") {
+            row("Top-up schedule") {
                 Toggle("Charge to 100% before a set time", isOn: Binding(
                     get: { c.topUp != nil },
                     set: { on in set { $0.topUp = on ? .init(weekdays: [2, 3, 4, 5, 6], hour: 9, minute: 0) : nil } }))
             }
             if let t = c.topUp {
                 WeekdayPicker(selection: Binding(get: { t.weekdays }, set: { v in set { $0.topUp?.weekdays = v } }))
-                    .disabled(!isPro)
                 DatePicker("Ready by", selection: Binding(
                     get: { Calendar.current.date(bySettingHour: t.hour, minute: t.minute, second: 0, of: Date()) ?? Date() },
                     set: { d in
                         let c = Calendar.current.dateComponents([.hour, .minute], from: d)
                         set { $0.topUp?.hour = c.hour ?? 9; $0.topUp?.minute = c.minute ?? 0 }
                     }), displayedComponents: .hourAndMinute)
-                    .disabled(!isPro)
                 Text("Charging starts up to 3 h before, then the normal limit returns an hour after.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            proRow("Calendar") {
+            row("Calendar") {
                 Toggle("Suggest a full charge before trips and long days", isOn: Binding(
                     get: { calendarAdvice },
                     set: { on in
@@ -154,7 +148,7 @@ struct ChargingSettingsView: View {
         }
 
         Section {
-            proRow("Run on battery while plugged in") {
+            row("Run on battery while plugged in") {
                 if let d = c.dischargeTo {
                     LabeledContent("Discharging to \(d)%") { Button("Stop") { set { $0.dischargeTo = nil } } }
                 } else {
@@ -163,7 +157,7 @@ struct ChargingSettingsView: View {
                     }
                 }
             }
-            proRow("Calibration") {
+            row("Calibration") {
                 if c.calibration != nil {
                     LabeledContent("Calibration running") { Button("Cancel") { set { $0.calibration = nil } } }
                 } else {
@@ -172,7 +166,7 @@ struct ChargingSettingsView: View {
                     }
                 }
             }
-            proRow("MagSafe light") {
+            row("MagSafe light") {
                 Picker("MagSafe light", selection: Binding(get: { c.led }, set: { v in set { $0.led = v } })) {
                     Text("Automatic").tag(ChargeConfig.LEDMode.system)
                     Text("Off").tag(ChargeConfig.LEDMode.off)
@@ -191,17 +185,10 @@ struct ChargingSettingsView: View {
         }
     }
 
+    /// A labelled group of controls (the label is for reading the code).
     @ViewBuilder
-    private func proRow<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
-        if isPro {
-            content()
-        } else {
-            HStack {
-                Text(title).foregroundStyle(.secondary)
-                Spacer()
-                ProBadge()
-            }
-        }
+    private func row<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        content()
     }
 }
 

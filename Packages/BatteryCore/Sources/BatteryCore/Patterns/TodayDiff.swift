@@ -110,7 +110,7 @@ public enum TodayDiffBuilder {
                     lines.append(.init(id: "sleep", icon: "moon.zzz", title: "Lost more charge asleep",
                                        detail: "\(String(format: "%.1f", rate))% an hour last sleep vs \(String(format: "%.1f", u))% usually."
                                            + (s.darkWakes >= 3 && s.wakeCause != nil
-                                              ? " Woke \(s.darkWakes) times, mostly for \(s.wakeCause!)."
+                                              ? " Woke \(s.darkWakes) times, mostly for \(s.wakeScheduler ?? s.wakeCause!)."
                                               : s.wakeReason.map { " Woken by \($0)." } ?? ""),
                                        direction: .more, watts: 0.3))
                 }

@@ -376,7 +376,9 @@ public enum InsightEngine {
         if rate > 1 {
             var detail = "\(String(format: "%.1f", rate))%/h over \(String(format: "%.1f", s.hours)) h. Healthy sleep drain is under 1%/h."
             if s.darkWakes >= 3, let cause = s.wakeCause {
-                detail += " It woke \(s.darkWakes) times in the background, mostly for \(cause). " + sleepAdvice(cause)
+                detail += " It woke \(s.darkWakes) times in the background, mostly for \(cause)."
+                if let by = s.wakeScheduler { detail += " Most were scheduled by \(by)." }
+                detail += " " + sleepAdvice(cause, scheduler: s.wakeScheduler)
             } else {
                 detail += " Bluetooth devices, network wakes or apps holding assertions are usual causes."
                     + (s.wakeReason.map { " Last wake: \($0)." } ?? "")
@@ -387,13 +389,18 @@ public enum InsightEngine {
         var detail = "Sleep drain was \(String(format: "%.1f", rate))%/h."
         if s.darkWakes >= 3, let cause = s.wakeCause {
             detail += " It woke \(s.darkWakes) times in the background, mostly for \(cause)."
+            if let by = s.wakeScheduler { detail += " Most were scheduled by \(by)." }
         }
         return Insight(id: "sleep-ok", severity: .info, icon: "moon",
                        title: "Slept well: \(lost)% in \(String(format: "%.0f", s.hours)) h", detail: detail)
     }
 
     /// What to try for the usual cause of background wakes.
-    static func sleepAdvice(_ cause: String) -> String {
+    static func sleepAdvice(_ cause: String, scheduler: String? = nil) -> String {
+        if scheduler == "Apple Intelligence updates" {
+            return "This usually settles once macOS finishes downloading its models. Leaving the Mac plugged in overnight lets it finish sooner."
+        }
+        if scheduler == "Time Machine" { return "Time Machine backs up during sleep when the backup disk is reachable. Plugging in overnight keeps it off the battery." }
         switch cause {
         case "Bluetooth or Wi-Fi":
             return "Turning Bluetooth off before closing the lid, or unpairing devices you no longer use, usually helps."

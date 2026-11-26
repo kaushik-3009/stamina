@@ -6,7 +6,6 @@ import SwiftUI
 /// First-run assistant: what the app does, helper approval, things to know.
 public struct OnboardingView: View {
     let installer: HelperInstaller
-    let license: LicenseModel
     let conflicts: [ConflictingTool]
     let nativeLimit: NativeChargeLimit?
     let onFinish: () -> Void
@@ -14,9 +13,9 @@ public struct OnboardingView: View {
     @State private var step: Int
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
 
-    public init(installer: HelperInstaller, license: LicenseModel, conflicts: [ConflictingTool] = ConflictDetector.detect(),
+    public init(installer: HelperInstaller, conflicts: [ConflictingTool] = ConflictDetector.detect(),
                 nativeLimit: NativeChargeLimit? = NativeChargeLimit.current(), step: Int = 0, onFinish: @escaping () -> Void) {
-        self.installer = installer; self.license = license; self.conflicts = conflicts
+        self.installer = installer; self.conflicts = conflicts
         self.nativeLimit = nativeLimit; self.onFinish = onFinish
         _step = State(initialValue: step)
     }
@@ -141,7 +140,7 @@ public struct OnboardingView: View {
                 openAtLogin = on
                 try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
             }))
-            Text(license.plan.label == "Free" ? "You're on the free plan." : "\(license.plan.label). All Pro features are unlocked.")
+            Text("Stamina is free and open source, with every feature included.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

@@ -1,6 +1,5 @@
 import BatteryCore
 import Foundation
-import Licensing
 import Observation
 import UserNotifications
 
@@ -125,12 +124,11 @@ public final class Notifier {
                       body: d.lines.prefix(4).joined(separator: "\n")))
     }
 
-    func check(_ s: DashboardState, isPro: Bool) {
+    func check(_ s: DashboardState) {
         checkWatched(s)
         checkDigest(s)
-        var kinds = enabled
+        let kinds = enabled
         guard !kinds.isEmpty, authorized == true, let b = s.battery else { return }
-        if !isPro { kinds.remove(.runawayApp) }
         let runaway = s.insights.lazy.compactMap { i -> (String, String)? in
             if case .quitApp(let name)? = i.action { return (name, i.detail) }
             return nil

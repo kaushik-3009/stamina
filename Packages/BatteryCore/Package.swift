@@ -9,7 +9,6 @@ let package = Package(
         .library(name: "BatteryUI", targets: ["BatteryUI"]),
         .library(name: "ChargeControl", targets: ["ChargeControl"]),
         .executable(name: "batteryhelper", targets: ["batteryhelper"]),
-        .library(name: "Licensing", targets: ["Licensing"]),
         .library(name: "StaminaShared", targets: ["StaminaShared"]),
         .executable(name: "btdiag", targets: ["btdiag"]),
         .executable(name: "stamina", targets: ["stamina"]),
@@ -32,12 +31,9 @@ let package = Package(
         .target(name: "ChargeControl", dependencies: ["BatteryCore"]),
         // Privileged launchd daemon (root): enforces the limit via the SMC.
         .executableTarget(name: "batteryhelper", dependencies: ["BatteryCore", "ChargeControl"]),
-        // Offline Ed25519 license keys, trial, Pro features.
-        .target(name: "Licensing"),
-        .executableTarget(name: "licensetool", dependencies: ["Licensing"]),
         // Tiny, dependency-free types shared with the sandboxed widget.
         .target(name: "StaminaShared"),
-        .target(name: "BatteryUI", dependencies: ["BatteryCore", "ChargeControl", "Licensing", "StaminaShared"]),
+        .target(name: "BatteryUI", dependencies: ["BatteryCore", "ChargeControl", "StaminaShared"]),
         // Renders every UI state to PNG — previews without Xcode.
         .executableTarget(name: "uipreview", dependencies: ["BatteryUI"]),
         .executableTarget(
@@ -48,7 +44,7 @@ let package = Package(
         .executableTarget(name: "stamina", dependencies: ["BatteryCore", "ChargeControl"]),
         .testTarget(
             name: "BatteryCoreTests",
-            dependencies: ["BatteryCore", "ChargeControl", "Licensing", "StaminaShared"]
+            dependencies: ["BatteryCore", "ChargeControl", "StaminaShared"]
         ),
     ]
 )

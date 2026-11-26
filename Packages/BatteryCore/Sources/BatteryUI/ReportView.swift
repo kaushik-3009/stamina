@@ -5,16 +5,11 @@ import SwiftUI
 /// The Battery Report window: two weeks of usage and charging patterns.
 public struct ReportView: View {
     let state: DashboardState
-    let isPro: Bool
-    let openPro: () -> Void
-
-    public init(state: DashboardState, isPro: Bool, openPro: @escaping () -> Void = {}) {
-        self.state = state; self.isPro = isPro; self.openPro = openPro
-    }
+    public init(state: DashboardState) { self.state = state }
 
     public var body: some View {
         ScrollView {
-            ReportContent(state: state, isPro: isPro, openPro: openPro)
+            ReportContent(state: state)
         }
         .frame(minWidth: 640, idealWidth: 700, minHeight: 600, idealHeight: 820)
         .background(.background)
@@ -25,12 +20,7 @@ public struct ReportView: View {
 /// Everything inside the scroll view (separate so previews can render it).
 public struct ReportContent: View {
     let state: DashboardState
-    let isPro: Bool
-    let openPro: () -> Void
-
-    public init(state: DashboardState, isPro: Bool, openPro: @escaping () -> Void = {}) {
-        self.state = state; self.isPro = isPro; self.openPro = openPro
-    }
+    public init(state: DashboardState) { self.state = state }
 
     var r: BatteryReport? { state.report }
 
@@ -39,7 +29,7 @@ public struct ReportContent: View {
             header
             if let r {
                 SummaryCards(r: r, health: state.battery?.health)
-                if isPro {
+                do {
                     let notes = state.insights.filter { $0.id.hasPrefix("habit") || $0.id == "background" }
                     if !notes.isEmpty { Card("What Stamina noticed") { InsightList(insights: notes) } }
                     Card("When you use the battery", caption: heatmapCaption(r)) { Heatmap(r: r) }
@@ -52,8 +42,6 @@ public struct ReportContent: View {
                         Card("Battery use per day", caption: "Energy drawn from the battery (Wh).") { DailyUse(r: r) }
                     }
                     Card("Battery health", caption: healthCaption) { HealthTrend(r: r, forecast: state.healthForecast) }
-                } else {
-                    Upsell(openPro: openPro)
                 }
             } else {
                 Card("Collecting data") {
@@ -310,22 +298,6 @@ struct HealthTrend: View {
             }
             .chartYScale(domain: 70...100)
             .frame(height: 120)
-        }
-    }
-}
-
-struct Upsell: View {
-    let openPro: () -> Void
-    var body: some View {
-        Card("See your patterns with Stamina Pro") {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("A weekly map of when your battery drains fastest", systemImage: "square.grid.3x3.fill")
-                Label("Charging habits that wear the battery, and how to fix them", systemImage: "bolt.batteryblock")
-                Label("Where the energy goes: screen vs each app", systemImage: "chart.pie")
-                Label("Battery health trend and forecast", systemImage: "heart.text.square")
-                Button("Unlock Pro…", action: openPro).padding(.top, 4)
-            }
-            .font(.callout)
         }
     }
 }

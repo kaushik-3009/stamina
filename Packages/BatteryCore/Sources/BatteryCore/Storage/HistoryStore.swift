@@ -71,12 +71,15 @@ public struct SleepSession: Sendable, Equatable {
     public var darkWakes: Int
     public var darkSeconds: Int
     public var wakeCause: String?
+    /// The process or task that scheduled most of those wakes.
+    public var wakeScheduler: String?
 
     public init(start: Date, end: Date, percentStart: Int, percentEnd: Int, pluggedIn: Bool, wakeReason: String?,
-                darkWakes: Int = 0, darkSeconds: Int = 0, wakeCause: String? = nil) {
+                darkWakes: Int = 0, darkSeconds: Int = 0, wakeCause: String? = nil, wakeScheduler: String? = nil) {
         self.start = start; self.end = end; self.percentStart = percentStart
         self.percentEnd = percentEnd; self.pluggedIn = pluggedIn; self.wakeReason = wakeReason
         self.darkWakes = darkWakes; self.darkSeconds = darkSeconds; self.wakeCause = wakeCause
+        self.wakeScheduler = wakeScheduler
     }
 
     public var hours: Double { end.timeIntervalSince(start) / 3600 }
@@ -104,7 +107,7 @@ public struct AppHour: Sendable, Equatable {
 public final class HistoryStore {
     private var db: OpaquePointer?
 
-    public static let schemaVersion: Int32 = 4
+    public static let schemaVersion: Int32 = 5
 
     /// Opens (or creates) the database. Pass nil for an in-memory store (tests, previews).
     public init(url: URL?) throws {
@@ -152,6 +155,9 @@ public final class HistoryStore {
                 wireless INTEGER NOT NULL DEFAULT 0
             );
             """)
+        }
+        if version < 5 {
+            try exec("ALTER TABLE sleep_sessions ADD COLUMN wake_by TEXT")
         }
         try exec("PRAGMA user_version = \(Self.schemaVersion)")
     }
@@ -349,15 +355,15 @@ public final class HistoryStore {
     public func insert(_ s: SleepSession) throws {
         try run("""
             INSERT OR REPLACE INTO sleep_sessions (start, end, pct_start, pct_end, plugged, wake_reason,
-              dark_wakes, dark_secs, wake_cause)
-            VALUES (?,?,?,?,?,?,?,?,?)
+              dark_wakes, dark_secs, wake_cause, wake_by)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
             """, [Int(s.start.timeIntervalSince1970), Int(s.end.timeIntervalSince1970),
-                  s.percentStart, s.percentEnd, s.pluggedIn, s.wakeReason, s.darkWakes, s.darkSeconds, s.wakeCause])
+                  s.percentStart, s.percentEnd, s.pluggedIn, s.wakeReason, s.darkWakes, s.darkSeconds, s.wakeCause, s.wakeScheduler])
     }
 
     public func sleepSessions(since: Date) throws -> [SleepSession] {
         try query("""
-            SELECT start, end, pct_start, pct_end, plugged, wake_reason, dark_wakes, dark_secs, wake_cause FROM sleep_sessions
+            SELECT start, end, pct_start, pct_end, plugged, wake_reason, dark_wakes, dark_secs, wake_cause, wake_by FROM sleep_sessions
             WHERE end >= ? ORDER BY start
             """, [Int(since.timeIntervalSince1970)]) { st in
             SleepSession(start: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))),
@@ -368,7 +374,8 @@ public final class HistoryStore {
                          wakeReason: sqlite3_column_type(st, 5) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 5)),
                          darkWakes: Int(sqlite3_column_int(st, 6)),
                          darkSeconds: Int(sqlite3_column_int(st, 7)),
-                         wakeCause: sqlite3_column_type(st, 8) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 8)))
+                         wakeCause: sqlite3_column_type(st, 8) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 8)),
+                         wakeScheduler: sqlite3_column_type(st, 9) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(st, 9)))
         }
     }
 

@@ -55,9 +55,8 @@ func main() {
 
     // Onboarding steps (plain SwiftUI, so they render).
     let installer = HelperInstaller()
-    let lic = LicenseModel()
     for step in 0..<4 {
-        render(OnboardingView(installer: installer, license: lic,
+        render(OnboardingView(installer: installer,
                               conflicts: [ConflictingTool(name: "Battery Toolkit", advice: "Quit Battery Toolkit (by mhaeuser) and remove its helper from Login Items.")],
                               nativeLimit: NativeChargeLimit(limit: 80, reason: "manualChargeLimit"), step: step) {},
                dark: false, to: out.appendingPathComponent("onboarding-\(step).png"))
@@ -93,11 +92,9 @@ func main() {
             i.backgroundApps = [.init(name: "Slack", watts: 0.8)]; i.adapterCutByHelper = true
             st.insights = InsightEngine.insights(i).filter { $0.id.hasPrefix("habit") || $0.id == "background" }
             for dark in [false, true] {
-                render(ReportContent(state: st, isPro: true).frame(width: 720), dark: dark,
+                render(ReportContent(state: st).frame(width: 720), dark: dark,
                        to: out.appendingPathComponent("report\(dark ? "-dark" : "").png"))
             }
-            render(ReportContent(state: st, isPro: false).frame(width: 720), dark: false,
-                   to: out.appendingPathComponent("report-free.png"))
         }
         if name == "on-battery", let d = state.todayDiff {
             render(TodayDiffCard(diff: d).frame(width: 340).padding(10), dark: false,

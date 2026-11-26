@@ -21,8 +21,6 @@ public struct PopoverActions {
     public var appDetail: (String) -> AppDetail? = { _ in nil }
     /// Saves history as CSV (asks where).
     public var exportCSV: (CSVKind) -> Void = { _ in }
-    /// Opens the Pro page (unlock or manage the license).
-    public var openPro: () -> Void = {}
     public init(openSettings: @escaping () -> Void = {}, quit: @escaping () -> Void = {},
                 quitApp: @escaping (String) -> Void = { _ in }, boost: @escaping (Int?) -> Void = { _ in },
                 openReport: @escaping () -> Void = {}, keyboardLightOff: @escaping () -> Void = {},
@@ -88,16 +86,11 @@ public struct PopoverView: View {
         VStack(alignment: .leading, spacing: 14) {
             switch tab {
             case .insights:
-                if state.isPro {
-                    if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3)), perform: actions.perform) }
-                    if let s = state.limitSavings, s.heldHours >= 1 { SavingsLine(savings: s) }
-                    PredictionList(state: state, boost: actions.boost)
-                    if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
-                        AllGood()
-                    }
-                } else {
-                    if let s = state.limitSavings, s.heldHours >= 1 { SavingsLine(savings: s) }
-                    ProUpsell(count: state.insights.count, openSettings: actions.openPro)
+                if !state.insights.isEmpty { InsightList(insights: Array(state.insights.prefix(3)), perform: actions.perform) }
+                if let s = state.limitSavings, s.heldHours >= 1 { SavingsLine(savings: s) }
+                PredictionList(state: state, boost: actions.boost)
+                if state.insights.isEmpty && state.timeLeft == nil && state.healthForecast == nil {
+                    AllGood()
                 }
             case .apps:
                 AppSection(live: state.liveApps, day: state.dayApps, initial: initialAppRange,
@@ -114,7 +107,7 @@ public struct PopoverView: View {
                     Text("Weekly summary starts in \(left) day\(left == 1 ? "" : "s").")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if state.isPro, let diff = state.todayDiff {
+                if let diff = state.todayDiff {
                     TodayDiffCard(diff: diff)
                 }
                 Button(action: actions.openReport) {
@@ -372,34 +365,6 @@ struct BreakdownBar: View {
             .foregroundStyle(.secondary)
         }
         .help("Display is estimated from brightness; Apps is measured per-process energy; System is everything else (memory, storage, radios, idle chip).")
-    }
-}
-
-// MARK: - Pro upsell
-
-struct ProUpsell: View {
-    let count: Int
-    let openSettings: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "sparkles").foregroundStyle(.orange)
-                Text(count > 0 ? "\(count) insight\(count == 1 ? "" : "s") about your battery" : "Insights & predictions")
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                ProBadge()
-            }
-            Text("See what's draining your battery, how long it will last, when to charge, and how your battery's health is trending.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Unlock Pro…", action: openSettings)
-                .buttonStyle(.plain)
-                .font(.callout.weight(.medium))
-                .foregroundStyle(.orange)
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.orange.opacity(0.08)))
     }
 }
 
@@ -744,16 +709,6 @@ struct Footer: View {
                 }
             }
             Spacer(minLength: 4)
-            if let p = state.planLabel {
-                Button(action: actions.openPro) {
-                    Text(p).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
-                        .foregroundStyle(Color.accentColor)
-                }
-                .buttonStyle(.plain)
-                .help("Your plan")
-            }
             HStack(spacing: 2) {
                 FooterButton(icon: "chart.bar.doc.horizontal", help: "Battery Report", action: actions.openReport)
                 FooterButton(icon: "gearshape", help: "Settings", action: actions.openSettings)

@@ -3,7 +3,6 @@ import BatteryCore
 import ChargeControl
 import Foundation
 import Observation
-import Licensing
 import StaminaShared
 import WidgetKit
 
@@ -65,13 +64,6 @@ public final class LiveModel {
     private var smoothedWatts: [String: Double] = [:]
     private var reportBuilt = Date.distantPast
     private var weekAppsBuilt = Date.distantPast
-    private var planChecked = (at: Date.distantPast, pro: false)
-
-    /// Licence check, cached for a minute (it reads a file).
-    private var isPro: Bool {
-        if Date().timeIntervalSince(planChecked.at) > 60 { planChecked = (Date(), LicenseStore().plan().isPro) }
-        return planChecked.pro
-    }
     private var sleepStart: (time: Date, percent: Int, plugged: Bool)?
     private let usage = UsageTracker()
     private var observers: [NSObjectProtocol] = []
@@ -103,7 +95,7 @@ public final class LiveModel {
     private func backfillWakes() {
         guard let store = recorder?.store,
               let recent = try? store.sleepSessions(since: Date().addingTimeInterval(-3 * 86_400)) else { return }
-        let missing = recent.filter { $0.darkWakes == 0 && $0.hours >= 1 }
+        let missing = recent.filter { ($0.darkWakes == 0 || $0.wakeScheduler == nil) && $0.hours >= 1 }
         guard !missing.isEmpty else { return }
         Task.detached(priority: .background) { [weak self] in
             var filled: [SleepSession] = []
@@ -112,6 +104,7 @@ public final class LiveModel {
                 let sum = SleepLog.summarize(log, from: s.start, to: s.end)
                 guard sum.darkWakes > 0 else { continue }
                 s.darkWakes = sum.darkWakes; s.darkSeconds = sum.seconds; s.wakeCause = sum.mainCause
+                s.wakeScheduler = sum.scheduler
                 filled.append(s)
             }
             guard !filled.isEmpty else { return }
@@ -156,6 +149,7 @@ public final class LiveModel {
             s.darkWakes = log.darkWakes
             s.darkSeconds = log.seconds
             s.wakeCause = log.mainCause
+            s.wakeScheduler = log.scheduler
             await MainActor.run {
                 try? self?.recorder?.store.insert(s)
                 self?.refreshSlowData()
@@ -198,8 +192,8 @@ public final class LiveModel {
             refreshSlowData()
         }
         publishWidget()
-        Notifier.shared.check(state, isPro: isPro)
-        if state.battery != nil { KeyboardAutomation.shared.update(onBattery: !state.isPluggedIn, allowed: isPro) }
+        Notifier.shared.check(state)
+        if state.battery != nil { KeyboardAutomation.shared.update(onBattery: !state.isPluggedIn) }
         if Date().timeIntervalSince(lastRollUp) > 3600 {
             lastRollUp = Date()
             try? recorder.store.rollUp(before: Date().addingTimeInterval(-48 * 3600))
@@ -211,7 +205,7 @@ public final class LiveModel {
     /// Writes the widget snapshot when its content changed, and asks WidgetKit
     /// to reload sparingly (reloads are budgeted by the system, ~40–70 a day).
     private func publishWidget() {
-        guard var snap = Self.widgetSnapshot(state, isPro: isPro) else { return }
+        guard var snap = Self.widgetSnapshot(state) else { return }
         let now = Date()
         snap.topApps = snap.topApps.map { app in
             var a = app
@@ -231,7 +225,7 @@ public final class LiveModel {
         lastWidget = (snap, reload ? now : (last?.reloaded ?? now))
     }
 
-    static func widgetSnapshot(_ s: DashboardState, isPro: Bool) -> WidgetSnapshot? {
+    static func widgetSnapshot(_ s: DashboardState) -> WidgetSnapshot? {
         guard let b = s.battery else { return nil }
         let mode: WidgetSnapshot.Mode = switch s.mode {
         case .charging: .charging
@@ -255,7 +249,7 @@ public final class LiveModel {
                               topApps: apps.map { .init(name: $0.name, watts: $0.watts) },
                               health: b.health, cycles: b.cycleCount, temperature: b.temperature,
                               adapterWatts: s.adapterWatts,
-                              insight: isPro ? s.insights.first(where: { $0.severity != .info })?.title : nil,
+                              insight: s.insights.first(where: { $0.severity != .info })?.title,
                               history: history.isEmpty ? nil : history)
         // Weekly numbers, once there's something to say.
         if let held = s.limitSavings?.heldHours ?? s.weeklyDigest?.savings?.heldHours, held >= 1 || s.weeklyDigest != nil {

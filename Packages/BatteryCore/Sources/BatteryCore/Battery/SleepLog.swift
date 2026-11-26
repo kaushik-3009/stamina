@@ -9,21 +9,34 @@ public enum SleepLog {
         /// Plain cause of most wakes, e.g. "Bluetooth or Wi-Fi".
         public var mainCause: String?
         public var causes: [String: Int]
+        /// What scheduled most wakes, e.g. "Apple Intelligence updates", and how many times.
+        public var scheduler: String? = nil
+        public var schedulerCount: Int = 0
     }
 
     /// Parses log text, keeping dark wakes inside [start, end].
     public static func summarize(_ log: String, from start: Date, to end: Date) -> Summary {
         var count = 0, secs = 0
         var causes: [String: Int] = [:]
+        var schedulers: [String: Int] = [:]
         log.enumerateLines { line, _ in
-            guard line.contains("DarkWake from"), line.count > 25,
+            let isWake = line.contains("DarkWake from"), isRequest = line.contains("Wake Requests")
+            guard isWake || isRequest, line.count > 25,
                   let t = stamp.date(from: String(line.prefix(25))), t >= start, t <= end else { return }
+            if isRequest {
+                if let who = scheduler(line) { schedulers[who, default: 0] += 1 }
+                return
+            }
             count += 1
             secs += seconds(line)
             causes[cause(line), default: 0] += 1
         }
         let main = causes.max { $0.value < $1.value }?.key
-        return Summary(darkWakes: count, seconds: secs, mainCause: main, causes: causes)
+        var s = Summary(darkWakes: count, seconds: secs, mainCause: main, causes: causes)
+        if let top = schedulers.max(by: { $0.value < $1.value }) {
+            s.scheduler = top.key; s.schedulerCount = top.value
+        }
+        return s
     }
 
     /// Runs `pmset -g log` (a few MB) and summarizes. Call off the main thread.
@@ -57,6 +70,38 @@ public enum SleepLog {
             return "the charger"
         }
         return "other hardware"
+    }
+
+    /// The starred (next due) entry of a "Wake Requests" line, in plain words.
+    static func scheduler(_ line: String) -> String? {
+        guard let star = line.range(of: "[*process=") else { return nil }
+        let entry = line[star.upperBound...].prefix { $0 != "]" }
+        let process = String(entry.prefix { $0 != " " })
+        let info = entry.range(of: "info=\"").map { String(entry[$0.upperBound...].prefix { $0 != "\"" }) } ?? ""
+        return friendlyScheduler(process: process, info: info)
+    }
+
+    static func friendlyScheduler(process: String, info: String) -> String {
+        let i = info.lowercased()
+        let known: [(String, String)] = [
+            ("intelligence", "Apple Intelligence updates"), ("calaccessd", "Calendar"), ("softwareupdate", "Software Update"),
+            ("backupd", "Time Machine"), ("photoanalysis", "Photos analysis"), ("mediaanalysis", "Photos analysis"),
+            ("findmy", "Find My"), ("icloud", "iCloud"), ("cloudd", "iCloud"), ("apsd", "push notifications"),
+            ("spotlight", "Spotlight"), ("mds", "Spotlight"),
+        ]
+        if let hit = known.first(where: { i.contains($0.0) }) { return hit.1 }
+        switch process {
+        case "mDNSResponder": return "network upkeep (mDNSResponder)"
+        case "dasd": return "macOS background tasks"
+        case "powerd":
+            // "com.apple.alarm.user-invisible-com.apple.acmd.alarm" → acmd
+            if let r = i.range(of: "com.apple.alarm.user-invisible-com.apple.") {
+                let name = i[r.upperBound...].prefix { $0 != "." && $0 != "," }
+                if !name.isEmpty { return "a system alarm (\(name))" }
+            }
+            return "a scheduled system alarm"
+        default: return process
+        }
     }
 
     static func seconds(_ line: String) -> Int {

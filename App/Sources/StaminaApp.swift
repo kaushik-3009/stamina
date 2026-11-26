@@ -1,7 +1,6 @@
 import AppKit
 import BatteryCore
 import BatteryUI
-import Licensing
 import SwiftUI
 
 @main
@@ -9,7 +8,6 @@ struct StaminaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = LiveModel()
     @State private var helper = HelperModel()
-    @State private var license = LicenseModel()
     @State private var installer = HelperInstaller()
     @State private var updater = Updater()
     @AppStorage(SettingsKeys.menuBarStyle) private var style: MenuBarStyle = .percent
@@ -18,7 +16,7 @@ struct StaminaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            PopoverContent(model: model, helper: helper, license: license)
+            PopoverContent(model: model, helper: helper)
         } label: {
             MenuBarItem(model: model, helper: helper, style: style)
         }
@@ -27,13 +25,13 @@ struct StaminaApp: App {
         // Settings live in the main window. Reading live state here would rebuild
         // every scene each update (that leaked memory), so scenes only get models.
         Window("Stamina", id: WindowIDs.dashboard) {
-            DashboardWindow(model: model, helper: helper, license: license, updater: updater)
+            DashboardWindow(model: model, helper: helper, updater: updater)
         }
         .defaultSize(width: 1040, height: 720)
         .commands { StaminaCommands() }
 
         Window("Welcome to Stamina", id: WindowIDs.onboarding) {
-            OnboardingContent(installer: installer, license: license)
+            OnboardingContent(installer: installer)
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
@@ -81,12 +79,11 @@ struct MenuBarItem: View {
 
 struct OnboardingContent: View {
     let installer: HelperInstaller
-    let license: LicenseModel
     @Environment(\.dismissWindow) private var dismissWindow
     @AppStorage(SettingsKeys.onboardingDone) private var onboardingDone = false
 
     var body: some View {
-        OnboardingView(installer: installer, license: license) {
+        OnboardingView(installer: installer) {
             onboardingDone = true
             dismissWindow(id: WindowIDs.onboarding)
         }
@@ -97,17 +94,12 @@ struct OnboardingContent: View {
 struct PopoverContent: View {
     let model: LiveModel
     let helper: HelperModel
-    let license: LicenseModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        var state = model.state
-        state.isPro = license.isPro
-        if case .pro = license.plan { state.planLabel = nil } else { state.planLabel = license.plan.shortLabel }
-        return PopoverView(state: state, actions: AppActions.make(model: model, helper: helper, openWindow: openWindow))
+        PopoverView(state: model.state, actions: AppActions.make(model: model, helper: helper, openWindow: openWindow))
         .onAppear {
             model.popoverOpen = true
-            license.refresh()
         }
         .onDisappear { model.popoverOpen = false }
         .task {
@@ -152,10 +144,7 @@ enum AppActions {
             },
             openDashboard: { show(.overview) }
         )
-        a.openPro = { show(.pro) }
         a.scheduleTopUp = { days, hour, minute in
-            // A Pro feature: without Pro, show what it is instead.
-            guard LicenseStore().plan().isPro else { show(.pro); return }
             Task {
                 await helper.update { c in c.topUp = .init(weekdays: days, hour: hour, minute: minute) }
                 model.helperStatus = helper.status
@@ -172,20 +161,16 @@ enum AppActions {
 struct DashboardWindow: View {
     let model: LiveModel
     let helper: HelperModel
-    let license: LicenseModel
     let updater: Updater
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        var state = model.state
-        state.isPro = license.isPro
-        return DashboardView(state: state, actions: AppActions.make(model: model, helper: helper, openWindow: openWindow),
-                             helper: helper, license: license, updates: updater.controls, router: .shared)
+        DashboardView(state: model.state, actions: AppActions.make(model: model, helper: helper, openWindow: openWindow),
+                             helper: helper, updates: updater.controls, router: .shared)
         .bringsWindowForward()
         .onAppear {
             model.windowOpen = true
             NSApp.setActivationPolicy(.regular)
-            license.refresh()
             model.refreshReport()
         }
         .onDisappear {

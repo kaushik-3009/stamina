@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Battery insights and charge control for Apple silicon Macs.</b><br>
-  A lightweight native menu bar app: set a charge limit, see what drains your battery, and learn your charging habits.
+  A free, open source menu bar app: set a charge limit, see what drains your battery, and learn your charging habits.
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-M1%E2%80%93M5-111">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white">
   <img alt="App size" src="https://img.shields.io/badge/app%20size-9%20MB-a3e95f">
-  <img alt="Private" src="https://img.shields.io/badge/source-private-555">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-a3e95f"></a>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
   <a href="#features">Features</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="#building">Building</a> &nbsp;·&nbsp;
-  <a href="docs/LAUNCH.md">Launch checklist</a>
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
@@ -51,24 +51,18 @@
   </tr>
 </table>
 
-| | Free | Pro |
-|---|:---:|:---:|
-| Charge limit, held on the charger: at 80–95% the Mac runs from the adapter and the battery stays put | ✓ | ✓ |
-| Menu bar battery showing the real level, your limit and charging state | ✓ | ✓ |
-| Live power, health, cycle count, temperature | ✓ | ✓ |
-| Top apps by energy (%/h and watts) | ✓ | ✓ |
-| Low Power Mode automation | ✓ | ✓ |
-| Low-battery and limit alerts | ✓ | ✓ |
-| `stamina` command for Terminal | ✓ | ✓ |
-| Insights with one-tap fixes (runaway apps, background apps, brightness, sleep drain) | | ✓ |
-| Battery Report: weekly drain heatmap, charging habits, charge sessions, energy share, health trend | | ✓ |
-| Time-left prediction, charging advice, health forecast | | ✓ |
-| Today vs usual: what changed when the battery drains faster | | ✓ |
-| Calendar advice: a full charge before trips and long days | | ✓ |
-| Keyboard light off or dimmed on battery | | ✓ |
-| Heat protection, calibration, scheduled and one-tap top-ups | | ✓ |
-| Run on battery while plugged in, MagSafe light control | | ✓ |
-| Desktop widgets and Shortcuts actions | | ✓ |
+Free and open source, with every feature included:
+
+- **Charge limit, held on the charger:** at 80–95% the Mac runs from the adapter and the battery rests at the limit. Lower limits use a resting range.
+- **Menu bar battery** showing the real level, your limit and charging state.
+- **Live power, health, cycle count and temperature**, plus energy per app in %/h and watts, and cost per hour of use.
+- **Insights with one-tap fixes:** runaway and background apps, brightness, what woke the Mac during sleep, a Mac working harder than usual (on battery or the charger).
+- **Battery Report:** weekly drain heatmap, charging habits, charge sessions, where the energy goes, health over time.
+- **Predictions:** time left, charging advice, health forecast, and a top-up learned from when you usually unplug.
+- **Weekly summary** of battery used, the biggest app, hours held below full and health.
+- **Automation:** Low Power Mode rules, keyboard light on battery, heat protection, calibration, scheduled top-ups, calendar advice before trips, run on battery while plugged in, MagSafe light control.
+- **Chargers you've used** and whether each one keeps up, plus a screen power measurement for your Mac.
+- **Widgets, Shortcuts actions** and a `stamina` command for Terminal.
 
 Everything runs locally. There is no account, and no usage data leaves the Mac.
 
@@ -100,12 +94,11 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 | `Packages/BatteryCore/Sources/BatteryUI` | SwiftUI views and the live model |
 | `Packages/BatteryCore/Sources/ChargeControl` | Charge config and the pure charge policy |
 | `Packages/BatteryCore/Sources/batteryhelper` | Privileged helper daemon |
-| `Packages/BatteryCore/Sources/Licensing`, `licensetool` | Ed25519 license keys and the issuing tool |
 | `Packages/BatteryCore/Sources/stamina` | The `stamina` command-line tool (shipped in the app) |
 | `Packages/BatteryCore/Sources/btdiag` | Diagnostics CLI for SMC, IOReport and the helper |
 | `Packages/BatteryCore/Sources/uipreview` | Renders UI states to PNG without Xcode |
 | `Tools/` | Icon and diagram generators, helper install, embed/sign, release, Sparkle scripts |
-| `website/` | Marketing site (static, deployed on Vercel via the root `vercel.json`) |
+| `website/` | Website (static, deployed on Vercel via the root `vercel.json`) |
 | `docs/images/` | README images and the architecture diagram (`Tools/diagram/render.sh`) |
 | `docs/LAUNCH.md` | Step-by-step release checklist |
 | `PLAN.md` | Roadmap, findings and progress |
@@ -144,15 +137,27 @@ python3 -m http.server 8765 -d website
     <td width="50%"><a href="https://stamina-mac.vercel.app#features"><img src="docs/images/website-features.jpg" alt="Features section"></a></td>
   </tr>
   <tr>
-    <td><a href="https://stamina-mac.vercel.app#report"><img src="docs/images/website-report.jpg" alt="Battery Report section"></a></td>
-    <td><a href="https://stamina-mac.vercel.app#pricing"><img src="docs/images/website-pricing.jpg" alt="Pricing section"></a></td>
+    <td colspan="2"><a href="https://stamina-mac.vercel.app#report"><img src="docs/images/website-report.jpg" alt="Battery Report section"></a></td>
   </tr>
 </table>
 
+## Is the helper safe?
+
+Charge control needs root, because the SMC keys that stop charging can only be written by a privileged process. That part is kept small and readable:
+
+- `Packages/BatteryCore/Sources/batteryhelper` is the whole daemon. It talks only to the Stamina app over XPC and checks the caller's code signature.
+- `Packages/BatteryCore/Sources/ChargeControl/ChargePolicy.swift` is a pure function from battery state and settings to "cut the adapter or not". It's covered by `ChargePolicyTests`.
+- When the helper exits or is removed, it restores the SMC defaults, so the Mac charges normally.
+- Nothing leaves your Mac. There's no account, analytics or network access apart from update checks.
+
 ## Status
 
-Pre-release. Charge control, insights, predictions, the Battery Report, widgets, Shortcuts and Sparkle are in place. Remaining launch work (Developer ID signing, notarization, payments, appcast hosting) is tracked in [`docs/LAUNCH.md`](docs/LAUNCH.md) and [`PLAN.md`](PLAN.md).
+Beta. Charge control, insights, predictions, the Battery Report, widgets, Shortcuts and Sparkle updates work. Releases aren't notarized yet, so macOS asks you to confirm the first launch (right-click the app → Open). Plans and progress are in [`PLAN.md`](PLAN.md).
 
----
+## Contributing
 
-<p align="center"><sub>© 2026 Stamina. All rights reserved.</sub></p>
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test.
+
+## License
+
+[MIT](LICENSE)

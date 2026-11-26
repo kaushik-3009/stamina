@@ -66,21 +66,9 @@ Then open the DMG, drag Stamina to /Applications, launch it, Settings → Genera
 General → Login Items & Extensions. Check `make` previews or the popover:
 charging should show "Held at limit". Report back what the onboarding shows.
 
-## 5. Payments (Pro licenses)
+## 5. Payments
 
-Recommended: **Lemon Squeezy** or **Paddle** — both are *merchant of record*,
-so they handle worldwide VAT/GST and invoices for you (Stripe alone does not).
-
-1. Create a store and a product "Stamina Pro" (one-time price, e.g. $9–12).
-2. Set up delivery of the key. Two options:
-   - **Simplest (start here):** sell, get the order email, run
-     `make license EMAIL=buyer@example.com`, email the key. Fine for the
-     first few dozen sales.
-   - **Automatic:** a small Cloudflare Worker receives the store's
-     "order created" webhook, verifies its signature, signs a key with the
-     Ed25519 private key (stored as a Worker secret, never in git) and
-     emails it. I can write this Worker once the store exists.
-3. Put the checkout URL in `LicenseModel.buyURL` (currently example.com).
+None. Stamina is free and open source under the MIT License (decided 2026-11-26).
 
 ## 6. Updates (Sparkle)
 

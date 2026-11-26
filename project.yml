@@ -37,8 +37,6 @@ targets:
         product: BatteryCore
       - package: BatteryCore
         product: ChargeControl
-      - package: BatteryCore
-        product: Licensing
       - package: Sparkle
       - target: StaminaWidget
         embed: true

@@ -2,7 +2,6 @@ import AppIntents
 import BatteryCore
 import ChargeControl
 import Foundation
-import Licensing
 
 // Shortcuts / Siri / Spotlight actions. They run in the app's process without
 // opening any window; charge control goes through the privileged helper.
@@ -10,14 +9,12 @@ import Licensing
 enum StaminaIntentError: Error, CustomLocalizedStringResourceConvertible {
     case noBattery
     case helperMissing
-    case needsPro(String)
     case helper(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .noBattery: "This Mac has no battery."
         case .helperMissing: "Charge control isn't set up. Open Stamina → Settings → Charging to install the helper."
-        case .needsPro(let f): "\(f) is a Stamina Pro feature."
         case .helper(let m): "Stamina couldn't change charging: \(m)"
         }
     }
@@ -35,10 +32,6 @@ enum ChargeControlBridge {
         do { try await client.apply(config) } catch { throw StaminaIntentError.helper("\(error)") }
         AppleLimitSync.didApply(config, old: status.config)
         return (try? await client.status()) ?? status
-    }
-
-    static func requirePro(_ feature: ProFeature) throws {
-        guard LicenseStore().plan().allows(feature) else { throw StaminaIntentError.needsPro(feature.title) }
     }
 }
 
@@ -99,7 +92,6 @@ struct DischargeIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Discharge to \(\.$target)%") }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try ChargeControlBridge.requirePro(.discharge)
         _ = try await ChargeControlBridge.update { $0.dischargeTo = target }
         return .result(dialog: "Discharging to \(target)%.")
     }
@@ -167,7 +159,6 @@ struct SetHeatProtectionIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try ChargeControlBridge.requirePro(.heatProtection)
         _ = try await ChargeControlBridge.update { $0.heatLimit = on ? celsius : nil }
         return .result(dialog: on ? "Charging pauses when the battery reaches \(celsius) °C." : "Heat protection is off.")
     }
@@ -178,7 +169,6 @@ struct StartCalibrationIntent: AppIntent {
     static let description = IntentDescription("Runs one full cycle (down to 15%, up to 100%, rest an hour) so the percentage stays accurate. Keep the charger plugged in. Stamina Pro.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try ChargeControlBridge.requirePro(.calibration)
         _ = try await ChargeControlBridge.update { $0.calibration = .init() }
         return .result(dialog: "Calibration started. Leave the charger plugged in; it takes a few hours.")
     }
@@ -202,9 +192,56 @@ struct SetMagSafeLightIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Turn MagSafe light \(\.$light)") }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try ChargeControlBridge.requirePro(.ledControl)
         _ = try await ChargeControlBridge.update { $0.led = light == .off ? .off : .system }
         return .result(dialog: light == .off ? "MagSafe light is off." : "MagSafe light is back to normal.")
+    }
+}
+
+struct GetWeeklySummaryIntent: AppIntent {
+    static let title: LocalizedStringResource = "Get This Week's Battery Summary"
+    static let description = IntentDescription("Returns the last seven days: battery used, energy the Mac used, the biggest app and hours held below full on the charger.")
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let store = try HistoryStore(url: HistoryStore.defaultURL)
+        let now = Date()
+        let first = (try store.earliestTime()) ?? now
+        var d = WeeklyDigestBuilder.Input()
+        d.now = now
+        d.hours = try store.hourDetails(since: now.addingTimeInterval(-14 * 86_400))
+        d.apps = try store.topApps(from: now.addingTimeInterval(-7 * 86_400), to: now, limit: 10)
+        d.health = try store.healthHistory()
+        d.fullWh = (try? BatteryReader().snapshot()).flatMap(Predictor.fullWh)
+        d.historyDays = now.timeIntervalSince(first) / 86_400
+        guard let digest = WeeklyDigestBuilder.build(d) else {
+            let left = max(1, Int((7 - d.historyDays).rounded(.up)))
+            let text = "Stamina needs \(left) more day\(left == 1 ? "" : "s") of history for a weekly summary."
+            return .result(value: text, dialog: "\(text)")
+        }
+        let text = ([digest.headline] + digest.lines).joined(separator: ". ") + "."
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
+struct ScheduleTopUpIntent: AppIntent {
+    static let title: LocalizedStringResource = "Schedule a Top-Up"
+    static let description = IntentDescription("Charges to 100% before a set time on chosen days, and keeps your usual limit the rest of the time.")
+
+    @Parameter(title: "Ready by (hour)", default: 9, inclusiveRange: (0, 23))
+    var hour: Int
+    @Parameter(title: "Minute", default: 0, inclusiveRange: (0, 59))
+    var minute: Int
+    @Parameter(title: "Weekdays only", default: true)
+    var weekdaysOnly: Bool
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Top up to 100% by \(\.$hour):\(\.$minute)") { \.$weekdaysOnly }
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let days: Set<Int> = weekdaysOnly ? [2, 3, 4, 5, 6] : Set(1...7)
+        _ = try await ChargeControlBridge.update { $0.topUp = .init(weekdays: days, hour: hour, minute: minute) }
+        let time = String(format: "%d:%02d", hour, minute)
+        return .result(dialog: "Your Mac will be at 100% by \(time) \(weekdaysOnly ? "on weekdays" : "every day").")
     }
 }
 
@@ -234,5 +271,11 @@ struct StaminaShortcuts: AppShortcutsProvider {
         AppShortcut(intent: SetMagSafeLightIntent(),
                     phrases: ["Turn off MagSafe light with \(.applicationName)"],
                     shortTitle: "MagSafe Light", systemImageName: "lightbulb")
+        AppShortcut(intent: GetWeeklySummaryIntent(),
+                    phrases: ["How was my battery this week in \(.applicationName)", "\(.applicationName) weekly summary"],
+                    shortTitle: "Weekly Summary", systemImageName: "calendar")
+        AppShortcut(intent: ScheduleTopUpIntent(),
+                    phrases: ["Schedule a top-up with \(.applicationName)"],
+                    shortTitle: "Schedule Top-Up", systemImageName: "calendar.badge.clock")
     }
 }

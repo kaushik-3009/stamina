@@ -8,11 +8,11 @@ import SwiftUI
 public enum DashboardSection: String, CaseIterable, Identifiable, Sendable {
     case overview = "Overview", apps = "Apps", history = "History", report = "Battery Report",
          battery = "Battery", charging = "Charging", notifications = "Notifications",
-         general = "General", pro = "Pro"
+         general = "General", about = "About"
     public var id: String { rawValue }
 
     static let main: [DashboardSection] = [.overview, .apps, .history, .report, .battery]
-    static let settings: [DashboardSection] = [.charging, .notifications, .general, .pro]
+    static let settings: [DashboardSection] = [.charging, .notifications, .general, .about]
     var isSetting: Bool { Self.settings.contains(self) }
 
     var icon: String {
@@ -25,7 +25,7 @@ public enum DashboardSection: String, CaseIterable, Identifiable, Sendable {
         case .charging: "bolt.batteryblock"
         case .notifications: "bell.badge"
         case .general: "gearshape"
-        case .pro: "star"
+        case .about: "info.circle"
         }
     }
 }
@@ -43,15 +43,14 @@ public struct DashboardView: View {
     let state: DashboardState
     let actions: PopoverActions
     let helper: HelperModel?
-    let license: LicenseModel?
     let updates: UpdateControls?
     @Bindable var router: DashboardRouter
 
     public init(state: DashboardState, actions: PopoverActions, helper: HelperModel?,
-                license: LicenseModel? = nil, updates: UpdateControls? = nil,
+                updates: UpdateControls? = nil,
                 router: DashboardRouter = DashboardRouter(), section: DashboardSection? = nil) {
         self.state = state; self.actions = actions; self.helper = helper
-        self.license = license; self.updates = updates; self.router = router
+        self.updates = updates; self.router = router
         if let section { router.section = section }
     }
 
@@ -104,14 +103,14 @@ public struct DashboardView: View {
         switch s {
         case .charging:
             if let helper {
-                ChargingSettingsView(helper: helper, nativeLimit: state.chargeLimit, isPro: state.isPro).formStyle(.grouped)
+                ChargingSettingsView(helper: helper, nativeLimit: state.chargeLimit).formStyle(.grouped)
             }
         case .notifications:
-            NotificationSettingsView(isPro: state.isPro).formStyle(.grouped)
+            NotificationSettingsView().formStyle(.grouped)
         case .general:
             if let helper { GeneralSettingsView(helper: helper, updates: updates) }
-        case .pro:
-            if let license { LicenseSettingsView(license: license).formStyle(.grouped) }
+        case .about:
+            AboutView().formStyle(.grouped)
         default:
             EmptyView()
         }
@@ -168,7 +167,7 @@ public struct DashboardSectionContent: View {
         case .report:
             VStack(alignment: .leading, spacing: 0) {
                 SavingsDigestRow(state: state).padding([.horizontal, .top], 24)
-                ReportContent(state: state, isPro: state.isPro, openPro: actions.openPro)
+                ReportContent(state: state)
             }
         case .battery: BatteryPane(state: state).padding(24)
         default:
@@ -206,15 +205,13 @@ struct OverviewPane: View {
             .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 16) {
                 Card("Insights") {
-                    if !state.isPro {
-                        ProUpsell(count: state.insights.count, openSettings: actions.openPro)
-                    } else if state.insights.isEmpty {
+                    if state.insights.isEmpty {
                         Label("Nothing is using unusual power.", systemImage: "checkmark.seal.fill")
                             .foregroundStyle(.green).font(.callout)
                     } else {
                         InsightList(insights: state.insights, perform: actions.perform)
                     }
-                    if state.isPro { PredictionList(state: state, boost: actions.boost).padding(.top, 4) }
+                    PredictionList(state: state, boost: actions.boost).padding(.top, 4)
                 }
                 VStack(spacing: 16) {
                     Card("Using energy now") {
@@ -230,7 +227,7 @@ struct OverviewPane: View {
                     }
                 }
             }
-            if state.isPro, let diff = state.todayDiff { TodayDiffCard(diff: diff) }
+            if let diff = state.todayDiff { TodayDiffCard(diff: diff) }
             SavingsDigestRow(state: state)
         }
     }
@@ -444,9 +441,9 @@ struct HistoryPane: View {
                 BatteryChart(points: state.history, limit: state.effectiveLimit < 100 ? state.effectiveLimit : nil, height: 220)
             }
             Card("Power draw, last 24 hours", caption: powerCaption) { PowerChart(points: state.history) }
-            if state.isPro, let diff = state.todayDiff { TodayDiffCard(diff: diff) }
+            if let diff = state.todayDiff { TodayDiffCard(diff: diff) }
             SavingsDigestRow(state: state)
-            if let r = state.report, !r.chargeSessions.isEmpty, state.isPro {
+            if let r = state.report, !r.chargeSessions.isEmpty {
                 Card("Recent charges") { ChargeSessionList(sessions: r.chargeSessions) }
             }
         }

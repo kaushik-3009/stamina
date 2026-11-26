@@ -24,14 +24,14 @@ final class KeyboardAutomation {
     private var wasOnBattery: Bool?
     private var saved: KeyboardBacklight.State?
 
-    func update(onBattery: Bool, allowed: Bool) {
+    func update(onBattery: Bool) {
         defer { wasOnBattery = onBattery }
         guard let was = wasOnBattery, was != onBattery else { return }
         let kb = KeyboardBacklight.shared
         guard kb.isAvailable else { return }
         if onBattery {
             let mode = KeyboardOnBattery(rawValue: UserDefaults.standard.string(forKey: Self.key) ?? "") ?? .leave
-            guard allowed, mode != .leave, let now = kb.read() else { return }
+            guard mode != .leave, let now = kb.read() else { return }
             saved = now
             switch mode {
             case .off: kb.setBrightness(0)

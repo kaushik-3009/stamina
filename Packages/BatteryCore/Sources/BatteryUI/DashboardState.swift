@@ -74,9 +74,6 @@ public struct DashboardState: Sendable, Equatable {
     public var devices: [DeviceBattery] = []
     /// Average watts per app over the last 10 minutes (for app alerts).
     public var recentApps: [AppRow] = []
-    /// Pro or trial unlocks insights and predictions.
-    public var isPro = true
-    public var planLabel: String?
 
     /// The limit in force: ours if set, else macOS's, else 100.
     public var effectiveLimit: Int {

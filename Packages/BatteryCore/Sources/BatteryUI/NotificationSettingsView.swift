@@ -3,7 +3,6 @@ import BatteryCore
 import SwiftUI
 
 struct NotificationSettingsView: View {
-    let isPro: Bool
     @State private var notifier = Notifier.shared
     @AppStorage(Notifier.key(.lowBattery)) private var low = false
     @AppStorage(Notifier.key(.limitReached)) private var limit = false
@@ -20,11 +19,7 @@ struct NotificationSettingsView: View {
                     Stepper("Warn at \(threshold)%", value: $threshold, in: 15...50, step: 5)
                 }
                 toggle("Charge limit reached", $limit, detail: "Once each time you plug in.")
-                HStack {
-                    toggle("App draining the battery", $runaway, detail: "When one app uses a lot of power on battery.")
-                        .disabled(!isPro)
-                    if !isPro { ProBadge() }
-                }
+                toggle("App draining the battery", $runaway, detail: "When one app uses a lot of power on battery.")
                 toggle("Battery is hot", $hot, detail: "At \(AlertEngine.defaultHotC) °C, or your heat-protection limit.")
             } footer: {
                 Text("Each alert fires once per event, never repeatedly.").foregroundStyle(.secondary)

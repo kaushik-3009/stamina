@@ -56,3 +56,19 @@ struct ScreenCalibrationTests {
         #expect(f != nil && abs(f!.slope - 6) < 0.3 && f!.r2 > 0.95)
     }
 }
+
+struct WakeSchedulerTests {
+    @Test func namesWhatScheduledTheWakes() {
+        let log = """
+        2026-11-25 10:08:41 -0500 Wake Requests       \t[*process=dasd request=SleepService deltaSecs=946 wakeAt=2026-11-25 10:24:26 info="com.apple.dasd:501:com.apple.intelligenceflow.toolbox.update.fastpass"] [process=mDNSResponder request=Maintenance deltaSecs=7199 wakeAt=2026-11-25 12:08:39 info="upkeep wake"]
+        2026-11-25 10:09:12 -0500 Wake Requests       \t[*process=dasd request=SleepService deltaSecs=1016 wakeAt=2026-11-25 10:26:08 info="com.apple.dasd:501:com.apple.intelligenceflow.toolbox.update.fastpass"]
+        2026-11-25 10:19:14 -0500 Wake Requests       \t[*process=powerd request=UserWake deltaSecs=939 wakeAt=2026-11-25 10:34:54 info="com.apple.alarm.user-invisible-com.apple.acmd.alarm,368"]
+        """
+        let f = ISO8601DateFormatter()
+        let s = SleepLog.summarize(log, from: f.date(from: "2026-11-25T15:00:00Z")!, to: f.date(from: "2026-11-25T15:30:00Z")!)
+        #expect(s.scheduler == "Apple Intelligence updates")
+        #expect(s.schedulerCount == 2)
+        #expect(SleepLog.friendlyScheduler(process: "powerd", info: "com.apple.alarm.user-invisible-com.apple.acmd.alarm,368") == "a system alarm (acmd)")
+        #expect(SleepLog.friendlyScheduler(process: "mDNSResponder", info: "upkeep wake") == "network upkeep (mDNSResponder)")
+    }
+}

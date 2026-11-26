@@ -7,7 +7,7 @@ A native macOS menu bar app for battery health, charge control and
 - **Platform:** Apple Silicon only, macOS 15+
 - **Distribution:** Developer ID + notarization, `.dmg` + Sparkle updates
   (Homebrew / Setapp later)
-- **Business model:** Free tier + Pro (see bottom)
+- **Business model:** free and open source, MIT License (changed from free + Pro on 2026-11-26)
 
 ---
 
@@ -184,7 +184,7 @@ Makefile                   run · previews · live · test · stats · xcbuild
 - [x] `Tools/release.sh`: team-pinned XPC requirement (`-DRELEASE`), Developer
       ID signing, notarization, stapled DMG
 - [ ] **Needs Apple Developer account:** run release.sh; test SMAppService path
-- [ ] Payment provider (Lemon Squeezy / Paddle) → webhook calls licensetool logic
+- [~] Payment provider: dropped, the app is free and open source (2026-11-26)
 - [x] Sparkle 2 integrated (SPM, About → Check for Updates, nested code re-signed in embed-helper.sh);
       inert until SUPublicEDKey is set — `Tools/sparkle.sh keys`, then `Tools/sparkle.sh appcast <dir>`
 - [x] Battery Report window (Pro): weekly drain heatmap, charging habits, recent charge sessions,
@@ -214,10 +214,11 @@ Makefile                   run · previews · live · test · stats · xcbuild
 
 ---
 
-## Free vs Pro (draft)
+## Free vs Pro
 
-| Free | Pro |
-|---|---|
+Dropped on 2026-11-26: every feature is free, and the Licensing module was removed.
+
+---|---|
 | Live stats, health, cycle count | Drain analysis, "what's different today" |
 | Charge limit | Heat protection, sailing, calibration, schedules |
 | Top apps by energy (24 h) | Full history, predictions, charging advice |

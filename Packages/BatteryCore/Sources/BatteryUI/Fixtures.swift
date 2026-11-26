@@ -126,7 +126,6 @@ public enum Fixtures {
                         detail: "It uses about 0.4 W. Turning it off adds about 18 min.", action: .keyboardLightOff),
             ],
             breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3)).with {
-                $0.planLabel = "Trial · 12d"
                 $0.todayDiff = TodayDiff(todayWatts: 8.1, usualWatts: 6.0, headline: "Draining 35% faster than usual", lines: [
                     .init(id: "new-Zoom", icon: "sparkle", title: "Zoom is new today",
                           detail: "Averaging 1.6 W. It barely ran in the past week.", direction: .new, watts: 1.6),
@@ -159,14 +158,6 @@ public enum Fixtures {
             helper: HelperStatus(version: "0.1.0", config: ChargeConfig(limit: 65, sailRange: 5, dischargeTo: nil, led: .system),
                                  adapterCut: true, reason: "Resting on the charger. Charging resumes at 60%", percent: 63,
                                  pluggedIn: true, lastError: nil))),
-        ("free", DashboardState(
-            battery: battery(percent: 62, charging: false, plugged: false, amps: -640, tte: 287),
-            systemWatts: 8.1, liveApps: apps, history: history(endingAt: 62),
-            insights: [Insight(id: "x", severity: .tip, icon: "sun.max", title: "x", detail: "x"),
-                       Insight(id: "y", severity: .tip, icon: "sun.max", title: "y", detail: "y")],
-            breakdown: PowerBreakdown(total: 8.1, display: 4.2, apps: 2.6, system: 1.3)).with {
-                $0.isPro = false; $0.planLabel = "Free"
-            }),
         ("first-launch", DashboardState(
             battery: battery(percent: 100, charging: false, plugged: true, amps: 0),
             systemWatts: 5.2, adapterWatts: 5.4)),

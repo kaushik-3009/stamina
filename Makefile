@@ -7,14 +7,13 @@
 #   make helper     build + install the privileged helper (sudo)
 #   make diag       build btdiag signed so it may talk to the helper
 #   make release    Developer ID sign + notarize + DMG (needs SIGN_ID, TEAM_ID, NOTARY_PROFILE)
-#   make license EMAIL=x   issue a Pro license key
 
 PKG      := Packages/BatteryCore
 APP      := build/Stamina.app
 CONFIG   ?= Release
 JOBS     ?= 4
 
-.PHONY: icon release license gen app install run stop previews live test stats clean helper helper-uninstall diag
+.PHONY: icon release gen app install run stop previews live test stats clean helper helper-uninstall diag
 BTDIAG   := $(PKG)/.build/release/btdiag
 
 gen:
@@ -81,10 +80,6 @@ diag:
 
 release:
 	Tools/release.sh
-
-license:
-	cd $(PKG) && swift build -j $(JOBS) --scratch-path .build-dev --product licensetool -q
-	$(PKG)/.build-dev/debug/licensetool issue $(EMAIL)
 
 icon:
 	swiftc -O -o build/icongen Tools/icon/main.swift
