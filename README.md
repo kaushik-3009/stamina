@@ -13,7 +13,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-111?logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-M1%E2%80%93M5-111">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white">
-  <img alt="App size" src="https://img.shields.io/badge/app%20size-9%20MB-a3e95f">
+  <img alt="Download size" src="https://img.shields.io/badge/download-5%20MB-a3e95f">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-a3e95f"></a>
 </p>
 
@@ -21,20 +21,12 @@
   <a href="https://github.com/kaushik-3009/stamina/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="https://stamina-mac.vercel.app">Website</a> &nbsp;·&nbsp;
   <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#footprint">Footprint</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
-  <a href="#building">Building</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-<p align="center">
-  <a href="https://stamina-mac.vercel.app"><img src="docs/images/website-hero.jpg" width="900" alt="Stamina website hero"></a>
-</p>
-
----
-
-## Features
-
-<table>
+<table align="center">
   <tr>
     <td width="33%" valign="top"><img src="docs/images/app-insights.png" alt="Insights with a one-tap fix"></td>
     <td width="33%" valign="top"><img src="docs/images/app-apps.png" alt="Energy use per app"></td>
@@ -46,6 +38,10 @@
     <td align="center"><sub>Held at 80% while running on the charger</sub></td>
   </tr>
 </table>
+
+---
+
+## Features
 
 - **Charge limit, held on the charger:** at 80–95% the Mac runs from the adapter and the battery rests at the limit. Lower limits use a resting range.
 - **Menu bar battery** showing the real level, your limit and charging state.
@@ -66,6 +62,16 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 <p align="center"><img src="docs/images/app-report.png" width="620" alt="Battery Report window"></p>
 </details>
 
+## Footprint
+
+| | |
+|---|---|
+| Download | 5 MB DMG (0.9.5) |
+| Memory | about 25 MB once settled |
+| CPU at idle | about 0% |
+| Sampling | every second with the menu open, about once a minute otherwise |
+| Tests | 85 (`make test`) |
+
 ## How it works
 
 <picture>
@@ -76,64 +82,8 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 - **Data sources:** `AppleSmartBattery` (IOKit), SMC reads, IOReport energy counters, per-process `proc_pid_rusage`, power assertions, DisplayServices brightness.
 - **Charge control:** a small root helper registered with `SMAppService` writes SMC keys. Policy order: unplugged > safety floor > calibration > heat > discharge > top-up/boost > native limit > limit/resting.
 - **Holding on the charger:** SMC can only cut the adapter, which makes the battery drain and recharge (80 → 75 → 80). For limits of 80, 85, 90 or 95%, the app sets macOS's own Charge Limit through PowerUI (`PowerUISmartChargeClient`), so the Mac runs from the adapter and the battery stays at the limit. The helper then only cuts the adapter to bring a fuller battery down to the limit. Boosts, top-ups and calibration lift the macOS limit and put it back. Limits below 80% keep the resting range.
-- **Helper updates:** with `SMAppService` the helper runs from inside the app and restarts itself when an update replaces it. A developer install (`make helper`) is a copy, so the app offers to update it with one password prompt when it differs.
-- **Resource use:** samples every second only while the popover is open, about once a minute otherwise, and reacts to power-source notifications. Roughly 25 MB of memory and ~0% CPU at idle.
-
-## Repository layout
-
-| Path | What it is |
-|---|---|
-| `App/` | App target (menu bar scene, Battery Report window, Shortcuts intents, Sparkle updater) and the WidgetKit extension |
-| `Packages/BatteryCore/Sources/BatteryCore` | Readers, history store, insights, predictions, report builder, alerts |
-| `Packages/BatteryCore/Sources/BatteryUI` | SwiftUI views and the live model |
-| `Packages/BatteryCore/Sources/ChargeControl` | Charge config and the pure charge policy |
-| `Packages/BatteryCore/Sources/batteryhelper` | Privileged helper daemon |
-| `Packages/BatteryCore/Sources/stamina` | The `stamina` command-line tool (shipped in the app) |
-| `Packages/BatteryCore/Sources/btdiag` | Diagnostics CLI for SMC, IOReport and the helper |
-| `Packages/BatteryCore/Sources/uipreview` | Renders UI states to PNG without Xcode |
-| `Tools/` | Icon and diagram generators, helper install, embed/sign, release, Sparkle scripts |
-| `website/` | Website (static, deployed on Vercel via the root `vercel.json`) |
-| `docs/images/` | README images and the architecture diagram (`Tools/diagram/render.sh`) |
-| `docs/LAUNCH.md` | Step-by-step release checklist |
-| `PLAN.md` | Roadmap, findings and progress |
-
-## Building
-
-Requirements: Xcode command-line tools, [XcodeGen](https://github.com/yonaskolb/XcodeGen), an Apple silicon Mac.
-
-```bash
-make run              # build the app with xcodebuild and launch it
-make helper           # build and install the charge helper (asks for your password)
-make test             # run the test suite
-make previews         # render every UI state to previews/*.png
-make icon             # regenerate the app icon and website logo renders
-make release          # Developer ID build, notarize, staple (see docs/LAUNCH.md)
-Tools/package.sh      # DMG + Sparkle appcast into website/, then push to publish
-```
-
-Diagnostics:
-
-```bash
-make diag && Packages/BatteryCore/.build/release/btdiag helper status
-```
-
-## Website
-
-`website/` is plain HTML and CSS with no build step. It is live at **https://stamina-mac.vercel.app** and redeploys on every push to `main` (the root `vercel.json` serves `website/`). Preview it locally with:
-
-```bash
-python3 -m http.server 8765 -d website
-```
-
-<table>
-  <tr>
-    <td width="50%"><a href="https://stamina-mac.vercel.app"><img src="docs/images/website-limit.jpg" alt="Charge limit section"></a></td>
-    <td width="50%"><a href="https://stamina-mac.vercel.app#features"><img src="docs/images/website-features.jpg" alt="Features section"></a></td>
-  </tr>
-  <tr>
-    <td colspan="2"><a href="https://stamina-mac.vercel.app#report"><img src="docs/images/website-report.jpg" alt="Battery Report section"></a></td>
-  </tr>
-</table>
+- **Helper updates:** with `SMAppService` the helper runs from inside the app and restarts itself when an update replaces it.
+- **Sampling:** the app also reacts to power-source notifications, so plugging in or unplugging shows up at once.
 
 ## Is the helper safe?
 
@@ -150,7 +100,7 @@ Beta. Charge control, insights, predictions, the Battery Report, widgets, Shortc
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test.
+Setup, building, the repository layout and the release steps: see [CONTRIBUTING.md](CONTRIBUTING.md). Issues and pull requests are welcome.
 
 ## License
 
