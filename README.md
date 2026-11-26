@@ -18,12 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kaushik-3009/stamina/releases/latest"><b>Download the latest release</b></a> ·
-  <a href="https://stamina-mac.vercel.app">Website</a>
-</p>
-
-<p align="center">
-  <a href="https://stamina-mac.vercel.app"><b>Website</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/kaushik-3009/stamina/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="https://stamina-mac.vercel.app">Website</a> &nbsp;·&nbsp;
   <a href="#features">Features</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="#building">Building</a> &nbsp;·&nbsp;
@@ -50,8 +46,6 @@
     <td align="center"><sub>Held at 80% while running on the charger</sub></td>
   </tr>
 </table>
-
-Free and open source, with every feature included:
 
 - **Charge limit, held on the charger:** at 80–95% the Mac runs from the adapter and the battery rests at the limit. Lower limits use a resting range.
 - **Menu bar battery** showing the real level, your limit and charging state.
@@ -83,7 +77,7 @@ Everything runs locally. There is no account, and no usage data leaves the Mac.
 - **Charge control:** a small root helper registered with `SMAppService` writes SMC keys. Policy order: unplugged > safety floor > calibration > heat > discharge > top-up/boost > native limit > limit/resting.
 - **Holding on the charger:** SMC can only cut the adapter, which makes the battery drain and recharge (80 → 75 → 80). For limits of 80, 85, 90 or 95%, the app sets macOS's own Charge Limit through PowerUI (`PowerUISmartChargeClient`), so the Mac runs from the adapter and the battery stays at the limit. The helper then only cuts the adapter to bring a fuller battery down to the limit. Boosts, top-ups and calibration lift the macOS limit and put it back. Limits below 80% keep the resting range.
 - **Helper updates:** with `SMAppService` the helper runs from inside the app and restarts itself when an update replaces it. A developer install (`make helper`) is a copy, so the app offers to update it with one password prompt when it differs.
-- **Lightweight by design:** samples every second only while the popover is open, about once a minute otherwise, and reacts to power-source notifications. Roughly 25 MB of memory and ~0% CPU at idle.
+- **Resource use:** samples every second only while the popover is open, about once a minute otherwise, and reacts to power-source notifications. Roughly 25 MB of memory and ~0% CPU at idle.
 
 ## Repository layout
 
@@ -143,12 +137,12 @@ python3 -m http.server 8765 -d website
 
 ## Is the helper safe?
 
-Charge control needs root, because the SMC keys that stop charging can only be written by a privileged process. That part is kept small and readable:
+Charge control needs root, because the SMC keys that stop charging can only be written by a privileged process. That part is small:
 
 - `Packages/BatteryCore/Sources/batteryhelper` is the whole daemon. It talks only to the Stamina app over XPC and checks the caller's code signature.
 - `Packages/BatteryCore/Sources/ChargeControl/ChargePolicy.swift` is a pure function from battery state and settings to "cut the adapter or not". It's covered by `ChargePolicyTests`.
 - When the helper exits or is removed, it restores the SMC defaults, so the Mac charges normally.
-- Nothing leaves your Mac. There's no account, analytics or network access apart from update checks.
+- The only network request is the update check. There's no account or analytics.
 
 ## Status
 
