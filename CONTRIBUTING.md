@@ -22,7 +22,7 @@ make helper           # build and install the charge helper (asks for your passw
 make test             # run the test suite
 make previews         # render every UI state to previews/*.png
 make icon             # regenerate the app icon and website logo renders
-make release          # Developer ID build, notarize, staple (see docs/LAUNCH.md)
+make release          # Developer ID build, notarize, staple (needs SIGN_ID, TEAM_ID and NOTARY_PROFILE)
 Tools/package.sh      # DMG + Sparkle appcast into website/, then push to publish
 ```
 
@@ -49,7 +49,6 @@ make diag && Packages/BatteryCore/.build/release/btdiag helper status
 | `Tools/` | Icon and diagram generators, helper install, embed/sign, release, Sparkle scripts |
 | `website/` | The website, plain HTML and CSS |
 | `docs/images/` | README images and the architecture diagram (`Tools/diagram/render.sh`) |
-| `docs/LAUNCH.md` | Release checklist |
 | `PLAN.md` | Roadmap, findings and progress |
 
 ## Website
