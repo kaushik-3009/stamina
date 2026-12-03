@@ -34,8 +34,8 @@ One-time, ~1 minute, no GUI. Check with `xcodebuild -checkFirstLaunchStatus`
    - Verify: `security find-identity -v -p codesigning` shows
      `Developer ID Application: Your Name (TEAMID)`.
 3. Back up the certificate + private key: Keychain Access → My Certificates →
-   right-click → Export → .p12 with a password. Store it with the license key
-   backup.
+   right-click → Export → .p12 with a password. Keep it somewhere safe
+   outside the repo.
 
 ## 3. Notarization credentials
 
@@ -75,8 +75,8 @@ None. Stamina is free and open source under the MIT License (decided 2026-11-26)
 1. Pick hosting for the appcast + DMGs: GitHub Releases (free) or Cloudflare
    R2/Pages.
 2. I'll add Sparkle via SwiftPM and generate keys with Sparkle's
-   `generate_keys` (the private key goes in your keychain; back it up like
-   the license key — losing it means you can't ship updates).
+   `generate_keys` (the private key goes in your keychain; back it up outside
+   the repo, since losing it means you can't ship updates).
 3. Each release: `make release`, then `generate_appcast` over the DMG folder,
    upload both.
 
