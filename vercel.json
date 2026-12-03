@@ -32,15 +32,6 @@
           "value": "DENY"
         }
       ]
-    },
-    {
-      "source": "/mockups/(.*)",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex"
-        }
-      ]
     }
   ],
   "redirects": [

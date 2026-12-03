@@ -1,5 +1,4 @@
 User-agent: *
 Allow: /
-Disallow: /mockups/
 
 Sitemap: https://stamina-mac.vercel.app/sitemap.xml
