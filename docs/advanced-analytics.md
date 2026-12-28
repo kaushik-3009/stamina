@@ -1,15 +1,29 @@
 # Stamina analytics research
 
-**Current scope.** Build and evaluate a standalone telemetry and modeling system on the M2 Air. Defer all Stamina integration, including UI, helper, app sampling and charge policy changes. This branch documents proposed work. It does not start collection.
+## Current decision — three days of standalone collection
+
+Start with the [72-hour pilot](../research/pilot/README.md). Use one approximately 80% to 30% discharge per day. Collect during ordinary use, check early for missing sensors, and analyze after three days. Do not wait for a full week. Leave Stamina and charge control untouched. The original wording and earlier proposals are preserved below or in the linked research records. Earlier schedules and proposals do not override this decision.
+
+### Priorities for this iteration
+
+1. Energy per completed task is out of scope. Keep process and agent observations for attribution.
+2. Deferred energy cost is out of scope. Keep time ordering and normal sleep-gap handling.
+3. **Application update regression detection is deferred.** After initial data review, design a version-aware baseline per app, OS and hardware. Record version changes only through an allowlisted inventory. Compare matched task, visibility, charge state, thermal start, brightness, peripheral state and time since update. Separate one-time indexing and cold caches from persistent changes. Use paired repeated runs, uncertainty intervals, a minimum meaningful effect and negative controls. Require persistence before flagging a regression. If multiple versions changed or no comparable pre-update data exists, mark the result inconclusive. The initial pilot does not collect app version histories.
+4. **Intelligent experiment selection is the first analysis priority.** The pilot implements a small coverage heuristic. First check missing or stale sources, then inspect which combinations are absent. Chrome and VS Code visible together for most samples would leave their individual effects uncertain. Recommend a short randomized comparison with neither, each alone and both. Match brightness, content and ambient conditions. Rotate focus and split ratios in later blocks. Never launch workloads or change settings automatically.
+   
+   After the pilot, estimate independent session counts, collinearity, prediction uncertainty, exposure frequency and plausible savings. Rank candidate experiments by expected reduction in decision uncertainty times exposure and potential impact, divided by user effort and measurement cost. Prefer missing contrasts over repeating redundant samples. Show the question, supporting counts, confounders, protocol, estimated effort and stopping rule. Repeat only while evidence improves. Evaluate selection against random and fixed schedules by held-out error reduction per minute. Log rejected suggestions to avoid repeated prompts. A high model error can indicate missing instrumentation rather than a need for more training.
+5. **Self-optimizing telemetry comes last.** First freeze and validate a high-detail reference dataset and attribution benchmarks. Replay reduced cadences and remove one feature family at a time. Measure prediction error, calibration, linkage coverage, missed short jobs and rare-event recall. Replay alone cannot measure collector energy. Run matched live trials with probes enabled and disabled, measuring CPU, wakeups, memory, writes, storage and incremental Wh. Choose the least expensive policy within agreed accuracy and coverage tolerances. Only then test idle backoff, bounded event bursts and random control samples. Preserve a minimum reference stream, record policy versions and inclusion probabilities, detect drift and revert to a known fixed schedule when accuracy or coverage degrades. Storage guards during the pilot are separate from learned scheduling.
+
+**At 72 hours** review sensor coverage, gaps, measured discharge, identity quality and storage cost before fitting anything. Compare a simple baseline on the first two days with a chronological day-three check if sufficient comparable windows exist. Keep the result exploratory. Do not auto-promote models or infer update effects from three days.
 
 | Read in order | Purpose |
 | --- | --- |
 | [Original research brief](analytics/original-brief.md) | Verbatim source, including the full signal inventory, algorithms, examples and long-term vision |
 | [Process, agent and browser attribution](analytics/attribution.md) | Codex and Claude subagents, tool jobs, Chrome windows and tabs, shared processes, evidence and accounting |
-| [Seven-day study](analytics/seven-day-study.md) | Current execution plan, storage, telemetry, benchmarks, learning protocol and additional experiments |
+| [Archived seven-day study](analytics/seven-day-study.md) | Extended reference plan, storage, telemetry, benchmarks, learning protocol and additional experiments |
 | Earlier roadmap below | Historical implementation ideas, metrics and forecast test cases for later evaluation |
 
-The seven-day study takes precedence over earlier timelines, retention defaults and app integration proposals. Treat 48–72 hours as an interim quality check. Preserve the full research week within the agreed storage budget. The original examples and proposed thresholds are not measurements.
+The current three-day pilot takes precedence. The original examples and proposed thresholds are not measurements.
 
 ## Earlier integration roadmap (deferred)
 
