@@ -1,3 +1,5 @@
+> **Archived extended protocol.** The active study is [72 hours](../../research/pilot/README.md). Retain this longer protocol for reference only. The [current priorities](../advanced-analytics.md) supersede its proposed experiments and timing. Energy per task and deferred cost are outside the active scope.
+
 # Seven-day telemetry and learning study
 
 Status: proposed standalone research workflow. No daemon is installed by this document. Day zero begins on the target Mac after a successful dry run. Keep Stamina integration, UI, control changes and production model promotion out of scope.
