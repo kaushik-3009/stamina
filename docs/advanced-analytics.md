@@ -1,8 +1,22 @@
 # Stamina analytics research
 
+See the [pipeline overview](analytics/pipeline.md) for memory and disk estimates, browser coverage, storage schemas, development history and download availability.
+
 ## Current decision — three days of standalone collection
 
-Start with the [72-hour pilot](../research/pilot/README.md). Use one approximately 80% to 30% discharge per day. Collect during ordinary use, check early for missing sensors, and analyze after three days. Do not wait for a full week. Leave Stamina and charge control untouched. The original wording and earlier proposals are preserved below or in the linked research records. Earlier schedules and proposals do not override this decision.
+Start with the [72-hour pilot](../research/pilot/README.md). Record all charge levels and power states. The 80% to 30% example is optional. See [what the pilot records](analytics/telemetry.md) for the complete inventory and session rules. Collect during ordinary use, check early for missing sensors, and analyze after three days. Do not wait for a full week. Leave Stamina and charge control untouched. The original wording and earlier proposals are preserved below or in the linked research records. Earlier schedules and proposals do not override this decision.
+
+### Power and sampling during the pilot
+
+The standalone pilot moved from 15 to 10 seconds per detailed snapshot. Keep battery-only use, adapter cutoff, charging, adapter-only holds, mixed supply and ambiguous states separate. Read saved Stamina limits and controller evidence passively. Keep every mode for comparison. Only verified battery-only discharge qualifies for the unplugged experiment counts. Collection is local by default. A separate opt-in job can back up raw data to a private GitHub repository. Never add study artifacts to the public app repository.
+
+### Graphics, memory and browser coverage
+
+Use the [telemetry guide](analytics/telemetry.md) for sensor availability and units. The standalone pilot reads CPU and GPU temperatures on the base M2. It samples accelerator utilization and GPU client time, built-in brightness, RAM categories, kernel memory pressure, swap capacity and per-process network bytes. Treat resets, missing birth times and gaps as attribution boundaries. The [browser adapters](analytics/telemetry.md#browser-setup) collect regular-window tab selection and ordering where available. Measure successful tab reads separately for each browser and source. Keep browser-wide energy and network activity shared unless a separate experiment establishes a tab link.
+
+### Speaker playback during the pilot
+
+Track Core Audio output streams, process IDs, device category, default route, mute and scalar volume alongside battery observations. Keep unknown and muted observations distinct. For later comparisons, match workload, display settings and power state across idle, muted and unmuted speaker intervals. Compare output routes separately. An open stream can carry silence, and concurrent decoding or video can confound estimates of speaker power. No audio capture or automatic playback.
 
 ### Priorities for this iteration
 

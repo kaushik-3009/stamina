@@ -1,6 +1,8 @@
 """Local, time-limited macOS battery study. Python 3.9+, standard library."""
+from contextlib import closing
+import browsers
 import datetime, fcntl, json, os, pathlib, platform, plistlib, re
-import shutil, sqlite3, subprocess, sys, time, zlib
+import resource, shutil, sqlite3, subprocess, sys, time, zlib
 
 ROOT = pathlib.Path.home() / 'Library' / 'Application Support' / 'StaminaPilot'
 DB = ROOT / 'study.sqlite'
@@ -8,6 +10,8 @@ LABEL = 'local.stamina.pilot72'
 PLIST = pathlib.Path.home() / 'Library' / 'LaunchAgents' / (LABEL+'.plist')
 DOMAIN = 'gui/'+str(os.getuid())
 DURATION = 72*3600
+INTERVAL = 10
+CONFIG = pathlib.Path('/Library/Application Support/Stamina/helper-config.json')
 CAP = 2*1024**3
 os.umask(0o077)
 
@@ -15,12 +19,23 @@ def command(*args):
     return subprocess.check_output(args, timeout=5, stderr=subprocess.DEVNULL)
 
 def battery(raw):
-    d = plistlib.loads(raw)[0]
+    return parse_gauge(plistlib.loads(raw)[0])
+
+def parse_gauge(d):
     keys = ('Voltage','Amperage','InstantAmperage','CurrentCapacity','MaxCapacity',
             'AppleRawCurrentCapacity','AppleRawMaxCapacity','DesignCapacity','CycleCount',
-            'Temperature','ExternalConnected','IsCharging','FullyCharged','ExternalChargeCapable')
+            'Temperature','ExternalConnected','IsCharging','FullyCharged','ExternalChargeCapable',
+            'SystemPowerIn','SystemLoad','BatteryPower','AdapterWatts','adapterControl',
+            'cablePresent','TB0T','TB1T','TB2T','BC1V','BC2V','BC3V')
     b = {k:d[k] for k in keys if k in d and isinstance(d[k],(int,float))}
-    for k in ['Amperage','InstantAmperage']:
+    # macOS 27 exposes mAh capacities under BatteryData. Keep normalized
+    # percentage separate and never persist the entire registry dictionary.
+    gauge = d.get('BatteryData') or d
+    for key in ('DesignCapacity','RemainingCapacity','FullChargeCapacity',
+                'NominalChargeCapacity','Temperature','CycleCount','Voltage'):
+        if key not in b and isinstance(gauge.get(key), (int, float)):
+            b[key] = gauge[key]
+    for k in ['Amperage','InstantAmperage','BatteryPower']:
         if k in b and b[k]>=2**63:
             b[k]-=2**64
         elif k in b and 2**31<=b[k]<2**32:
@@ -32,7 +47,45 @@ def battery(raw):
     if pct is None or not 0<=pct<=100 or b.get('MaxCapacity',100)!=100:
         raise ValueError('No normalized battery percentage')
     t = b.get('Temperature')
-    return pct,w,b.get('ExternalConnected'),b.get('IsCharging'),t/100 if t and 0<t<10000 else None,b
+    temps = [b[k] for k in ('TB0T','TB1T','TB2T') if 0 < b.get(k,0) < 100]
+    temp = sum(temps)/len(temps) if temps else (t/100 if t and 0<t<10000 else None)
+    return pct,w,b.get('ExternalConnected'),b.get('IsCharging'),temp,b
+
+def power_mode(b):
+    cable, cut = b.get('cablePresent'), b.get('adapterControl')
+    ac, charging = b.get('ExternalConnected'), b.get('IsCharging')
+    incoming, pack = b.get('SystemPowerIn'), b.get('BatteryPower')
+    if ac is None or charging is None or cut not in (None, 0, 8):
+        return 'unknown'
+    if not ac:
+        if charging or (incoming or 0) > 0 or (pack or 0) > 0:
+            return 'transition'
+        if cable is True and cut == 8:
+            return 'adapter-cut'
+        if cable is False and cut == 0:
+            return 'battery-only'
+        return 'battery-unverified'
+    if cable is False or cut == 8 or incoming == 0:
+        return 'transition'
+    if charging:
+        return 'charging' if pack is None or pack >= 0 else 'transition'
+    if pack is None or incoming is None or incoming < 0:
+        return 'connected-unknown'
+    if pack == 0:
+        return 'adapter-only'
+    return 'adapter-plus-battery' if pack < 0 else 'transition'
+
+def annotate(pack):
+    b = pack[-1]
+    b['powerMode'] = power_mode(b)
+    b['intervalSeconds'] = INTERVAL
+    try:
+        config = json.loads(CONFIG.read_bytes())
+        b['stamina'] = {k:config[k] for k in ('limit','sailRange','nativeHold','dischargeTo')
+                        if isinstance(config,dict) and type(config.get(k)) is int and 0 <= config[k] <= 100}
+    except (OSError,ValueError):
+        pass
+
 
 def read_pack():
     return battery(command('/usr/sbin/ioreg','-a','-r','-c','AppleSmartBattery'))
@@ -60,7 +113,45 @@ def network():
             totals[1]+=int(a[9])
     return totals
 
-def detail():
+def process_network(raw):
+    # nettop -P exports process totals only. Discard the executable name.
+    lines = raw.decode(errors='replace').splitlines()
+    if not lines or lines[0].rstrip(',') != ',bytes_in,bytes_out':
+        raise ValueError('Unknown nettop columns')
+    result = {}
+    for line in lines[1:]:
+        match = re.fullmatch(r'.+\.([0-9]+),([0-9]+),([0-9]+),?', line)
+        if match:
+            pid, received, sent = map(int, match.groups())
+            if pid > 0:
+                result[str(pid)] = [received, sent]
+    if not result:
+        raise ValueError('No readable network totals')
+    return result
+
+
+def memory_bytes(vm):
+    fields = {'freeBytes':'Pages free','activeBytes':'Pages active',
+              'inactiveBytes':'Pages inactive','wiredBytes':'Pages wired down',
+              'compressedBytes':'Pages occupied by compressor','anonymousBytes':'Anonymous pages',
+              'fileBackedBytes':'File-backed pages','purgeableBytes':'Pages purgeable'}
+    if not vm.get('page_bytes'):
+        return {}
+    return {key:vm[name]*vm['page_bytes'] for key,name in fields.items() if name in vm}
+
+
+def sample_pack(extra):
+    gauge = (extra.get('probe') or {}).pop('battery', None)
+    if gauge:
+        try:
+            pack = parse_gauge(gauge)
+            if pack[1] is not None and pack[2] is not None:
+                return pack
+        except ValueError:
+            pass
+    return read_pack()
+
+def detail(bridge):
     data={}
     for name,fn in [('vm',memory),('en_bytes',network),
                     ('probe',lambda:json.loads(subprocess.check_output([str(ROOT/'probe')],input=b'sample\n',timeout=6,stderr=subprocess.DEVNULL).splitlines()[0]))]:
@@ -68,6 +159,19 @@ def detail():
             data[name]=fn()
         except Exception as e:
             data[name+'_error']=type(e).__name__
+    rows = (data.get('probe') or {}).get('processes') or []
+    data['ram'] = memory_bytes(data.get('vm',{}))
+    try:
+        data['nettop'] = process_network(subprocess.check_output(
+            ['/usr/bin/nettop','-P','-n','-L','1','-x','-J','bytes_in,bytes_out'],
+            stderr=subprocess.DEVNULL,timeout=2))
+        data['nettop_ts'] = time.time()
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        data['nettop_error'] = type(exc).__name__
+    data['browsers'] = bridge.sample(rows)
+    if rows and all('ppid' in row for row in rows):
+        data['parents'] = [[row['pid'], row.pop('ppid')] for row in rows]
+        return data
     try:
         data['parents']=[list(map(int,line.split())) for line in command('/bin/ps','-axo','pid=,ppid=').splitlines() if len(line.split())==2]
     except Exception:
@@ -113,11 +217,20 @@ def run_locked(lock):
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     c=sqlite3.connect(DB,timeout=10)
     setup(c)
-    if (ROOT/'finished').exists(): return
+    if (ROOT/'finished').exists():
+        c.close()
+        return
     with c:
         c.execute('INSERT OR REPLACE INTO meta VALUES(?,?)',('platform',platform.mac_ver()[0]+' '+platform.machine()))
     start=start_ts(c)
     limit=(start or time.time())+DURATION
+    bridge = browsers.Bridge(ROOT,limit)
+    if (ROOT/'tabs.js').exists() and time.time()<limit:
+        try:
+            bridge.prepare()
+            bridge.listen()
+        except OSError as exc:
+            print('Tab extension bridge unavailable',type(exc).__name__,file=sys.stderr,flush=True)
     last_report=0
     reason='72 hours elapsed'
     while time.time()<limit:
@@ -126,11 +239,17 @@ def run_locked(lock):
             reason='storage guard reached'
             break
         try:
-            pack=read_pack()
-            extra=detail() if DB.stat().st_size<CAP*0.95 else {'degraded':'capacity'}
+            extra=detail(bridge) if DB.stat().st_size<CAP*0.95 else {'degraded':'capacity'}
+            pack=sample_pack(extra)
+            annotate(pack)
             extra['monotonic']=time.monotonic()
             extra['duration_s']=time.time()-ts
             extra['collector_cpu_s']=time.process_time()
+            children = resource.getrusage(resource.RUSAGE_CHILDREN)
+            extra['children_cpu_s'] = children.ru_utime + children.ru_stime
+            extra['collector_pid'] = os.getpid()
+            extra['collector_peak_bytes'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            extra['child_peak_bytes'] = children.ru_maxrss
             record(c,ts,pack,extra)
             if start is None:
                 start=ts
@@ -144,7 +263,7 @@ def run_locked(lock):
                 last_report=ts
             except Exception:
                 pass
-        time.sleep(max(0,min(limit,ts+15)-time.time()))
+        time.sleep(max(0,min(limit,ts+INTERVAL)-time.time()))
     c.close()
     (ROOT/'finished').write_text(reason)
     if start: report()
@@ -153,7 +272,7 @@ def status():
     if not DB.exists():
         print('No study database yet.')
         return
-    with sqlite3.connect(DB) as c:
+    with closing(sqlite3.connect(DB)) as c:
         setup(c)
         n,last,pct=c.execute('SELECT count(*),max(ts),pct FROM samples').fetchone()
         print('Samples:',n,' Failed reads:',c.execute('SELECT count(*) FROM errors').fetchone()[0])
@@ -184,11 +303,11 @@ def main(action):
     if PLIST.exists(): return status()
     if shutil.disk_usage(ROOT).free<3*1024**3: sys.exit('Free at least 3 GiB before starting.')
     print('Battery preflight:',read_pack()[:5])
-    for name in ('pilot.py','review.py','probe.swift'):
+    for name in ('pilot.py','review.py','probe.swift','sensors.h','windows.applescript','browsers.py','tabs.js'):
         src=pathlib.Path(__file__).resolve().with_name(name)
         if src!=ROOT/name: shutil.copyfile(src,ROOT/name)
     try:
-        subprocess.run(['xcrun','swiftc',str(ROOT/'probe.swift'),'-o',str(ROOT/'probe')],check=True,timeout=120)
+        subprocess.run(['xcrun','swiftc','-O','-import-objc-header',str(ROOT/'sensors.h'),str(ROOT/'probe.swift'),'-o',str(ROOT/'probe')],check=True,timeout=120)
     except (OSError,subprocess.SubprocessError):
         print('Using reduced process-only fallback without window data.')
     PLIST.parent.mkdir(parents=True,exist_ok=True)
@@ -204,7 +323,7 @@ def main(action):
     for _ in range(25):
         time.sleep(1)
         if DB.exists() and DB.stat().st_size>0:
-            with sqlite3.connect(DB) as c:
+            with closing(sqlite3.connect(DB)) as c:
                 setup(c)
                 if start_ts(c): return status()
     sys.exit('No sample verified. Check status and errors.log or stop.')

@@ -1,0 +1,26 @@
+# Never publish pilot output, generated extensions or local backup settings.
+__pycache__/
+*.pyc
+*.sqlite*
+*.db*
+*.log
+*.plist
+*.json
+*.jsonl*
+*.gz
+*.csv
+*.parquet
+*.env
+.env*
+backup.git/
+Browsers/
+StaminaPilot/
+background.js
+probe
+probe.next
+report.txt
+report.tmp
+lock
+finished
+backup.finished
+backup.lock
