@@ -1,4 +1,18 @@
-# Stamina Advanced — system-wide energy analysis
+# Stamina analytics research
+
+**Current scope.** Build and evaluate a standalone telemetry and modeling system on the M2 Air. Defer all Stamina integration, including UI, helper, app sampling and charge policy changes. This branch documents proposed work. It does not start collection.
+
+| Read in order | Purpose |
+| --- | --- |
+| [Original research brief](analytics/original-brief.md) | Verbatim source, including the full signal inventory, algorithms, examples and long-term vision |
+| [Process, agent and browser attribution](analytics/attribution.md) | Codex and Claude subagents, tool jobs, Chrome windows and tabs, shared processes, evidence and accounting |
+| [Seven-day study](analytics/seven-day-study.md) | Current execution plan, storage, telemetry, benchmarks, learning protocol and additional experiments |
+| Earlier roadmap below | Historical implementation ideas, metrics and forecast test cases for later evaluation |
+
+The seven-day study takes precedence over earlier timelines, retention defaults and app integration proposals. Treat 48–72 hours as an interim quality check. Preserve the full research week within the agreed storage budget. The original examples and proposed thresholds are not measurements.
+
+## Earlier integration roadmap (deferred)
+
 
 Design and test plan for feature/advanced-analytics. First target is the M2 Air with 8 GB RAM and 256 GB storage. All proposed metrics, budgets and timelines require validation. The examples in the feature brief are illustrative.
 
