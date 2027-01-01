@@ -230,6 +230,7 @@ The pilot stores app names, numeric identifiers, timing, focus and window geomet
 | Graphics and memory | GPU, brightness, RAM, pressure, swap and per-process network bytes | Compare resource changes during discharge |
 | Browser coverage | Chrome reader expanded to 12 recognized families and optional extensions | Track selection in regular windows where permission and browser support allow it |
 | Chip temperatures | Model-specific CPU and GPU sensor groups, means and maxima | Separate local hot spots from battery temperature and the OS thermal state |
+| Standalone hybrid mode | Compact 10-second snapshots, 40-second full counters, native events and compressed blocks | Compare collection cost while retaining forecast inputs and changes between samples |
 
 Earlier rows are preserved. Compare only periods with the required sensors. Use actual timestamps rather than assuming every sample is ten seconds apart. No predictive model or app-level energy estimate has been validated.
 
@@ -245,6 +246,25 @@ python3 research/pilot/pilot.py status
 ```
 
 Read the [pilot instructions](../../research/pilot/README.md) before starting. The default study writes locally. It has no configured remote destination. Optional backup requires a separate explicit command for a private repository you control. Never distribute study folders, generated extensions, settings, logs or credentials.
+
+## How the optional hybrid collector works
+
+The original 72-hour study and the seven-day hybrid pilot use separate folders and jobs. The [hybrid instructions](../../research/pilot/README.md#opt-in-standalone-hybrid-collector) cover installation, permissions and data access.
+
+```mermaid
+flowchart LR
+    A[10 second snapshots] --> D[One SQLite transaction]
+    B[40 second full counters and forecast bursts] --> D
+    C[App, window, display and tab events] --> Q[Bounded queue]
+    Q --> D
+    D --> S[Battery samples]
+    D --> P[Pending detail records]
+    P --> Z[Independent 60-record Zstandard blocks]
+    P --> R[Hybrid report]
+    Z --> R
+```
+
+The compact path preserves battery and system readings, app identities and CPU cycles. Full ticks add process resource and network counters. Native callbacks supplement the sampled state where macOS permits. Their live cost and coverage need measurement. The optional [hybrid backup](../../research/pilot/README.md#private-hourly-hybrid-backup) exports both completed blocks and pending records as schema 2 gzip JSON Lines batches to a dedicated private branch. Its hourly job can be armed before collection starts.
 
 ## What comes next?
 

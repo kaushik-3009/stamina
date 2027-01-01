@@ -50,6 +50,22 @@ def energy(rows):
     return wh, seconds, gaps
 
 
+def observations(db, discharge=False):
+    condition = ("WHERE ac=0 AND charging=0 AND watts>0 AND "
+                 "json_extract(payload,'$.powerMode')='battery-only'") if discharge else ''
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hybrid_blocks'").fetchone():
+        import hybrid_store
+        eligible = {t for t, in db.execute('SELECT ts FROM samples ' + condition)}
+        for ts, detail, _ in hybrid_store.read(db):
+            if ts in eligible:
+                yield ts, detail
+    else:
+        for ts, blob in db.execute('SELECT ts,json_zlib FROM samples LEFT JOIN details USING(ts) '
+                                   + condition + ' ORDER BY ts'):
+            if blob or not discharge:
+                yield ts, json.loads(zlib.decompress(blob)) if blob else {}
+
+
 def health(path):
     """Stream saved observations without printing any process or window identities."""
     uri = 'file:' + quote(str(Path(path).resolve())) + '?mode=ro'
@@ -60,9 +76,8 @@ def health(path):
     coverage = dict(cpuTemp=0, gpuTemp=0, gpu=0, gpuClients=0, brightness=0, network=0, ram=0, swap=0, pressure=0, chrome=0)
     previous = None
     with closing(sqlite3.connect(uri, uri=True)) as db:
-        for ts, blob in db.execute('SELECT ts, json_zlib FROM samples LEFT JOIN details USING(ts) ORDER BY ts'):
+        for ts, d in observations(db):
             total += 1
-            d = json.loads(zlib.decompress(blob)) if blob else {}
             probe = d.get('probe') or {}
             temps = probe.get('temperatures') or {}
             for component in ('cpu','gpu'):
@@ -123,6 +138,8 @@ def valid_draw(row):
 def main(path):
     uri = 'file:' + quote(str(Path(path).resolve())) + '?mode=ro'
     with closing(sqlite3.connect(uri, uri=True)) as db:
+        duration = db.execute("SELECT value FROM meta WHERE key='duration'").fetchone()
+        hours = int(duration[0]) // 3600 if duration else 72
         rows = []
         for *row, raw in db.execute('SELECT ts,pct,watts,ac,charging,temp,payload FROM samples ORDER BY ts'):
             data = json.loads(raw)
@@ -149,7 +166,7 @@ def main(path):
                 print(f', {label} {wh:.3f} Wh over {duration:.0f}s', end='')
         print()
     print(f'Gaps >30 s: {sum(x > 30 for x in intervals)}; largest: {max(intervals, default=0)/60:.1f} min')
-    print(f'Three-day target span: {min(100,100*(end-start)/(72*3600)):.1f}%')
+    print(f'{hours}-hour target span: {min(100,100*(end-start)/(hours*3600)):.1f}%')
     days = {}
     for row in rows:
         day = dt.datetime.fromtimestamp(row[0]).date().isoformat()
@@ -177,8 +194,8 @@ def main(path):
     browser_counts = Counter()
     speakers = dict(active=0, idle=0, unknown=0)
     with closing(sqlite3.connect(uri,uri=True)) as db:
-        for blob, in db.execute("SELECT json_zlib FROM details JOIN samples USING(ts) WHERE ac=0 AND charging=0 AND watts>0 AND json_extract(payload,'$.powerMode')='battery-only' "):
-            d=json.loads(zlib.decompress(blob)).get('probe') or {}
+        for _, detail in observations(db, discharge=True):
+            d = detail.get('probe') or {}
             speakers[speaker_state(d.get('audio'))] += 1
             if not d.get('processes') or d.get('windows') is None: continue
             visible={w['pid'] for w in d['windows']}

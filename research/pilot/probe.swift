@@ -204,7 +204,7 @@ func sampleBattery(_ sensors: [String: Any]) -> [String: Any]? {
     return result
 }
 
-func sampleProcesses() -> [[String: Any]]? {
+func sampleProcesses(light: Bool) -> [[String: Any]]? {
     guard let listPIDs else { return nil }
     let allPIDs: UInt32 = 1 // PROC_ALL_PIDS
     let bytes = listPIDs(allPIDs, 0, nil, 0)
@@ -245,6 +245,9 @@ func sampleProcesses() -> [[String: Any]]? {
             let result = withUnsafeMutableBytes(of: &usage) { readUsage(pid, 4, $0.baseAddress) }
             if result == 0 {
                 row["startTicks"] = String(usage.ri_proc_start_abstime)
+                row["cycles"] = String(usage.ri_cycles)
+                // libproc returns one fixed-size record for identity and cycle counters.
+                if light { return row }
                 row["userNs"] = String(usage.ri_user_time)
                 row["systemNs"] = String(usage.ri_system_time)
                 row["idleWakeups"] = String(usage.ri_pkg_idle_wkups)
@@ -254,7 +257,6 @@ func sampleProcesses() -> [[String: Any]]? {
                 row["diskWriteBytes"] = String(usage.ri_diskio_byteswritten)
                 row["pageIns"] = String(usage.ri_pageins)
                 row["instructions"] = String(usage.ri_instructions)
-                row["cycles"] = String(usage.ri_cycles)
                 row["residentBytes"] = String(usage.ri_resident_size)
             }
         }
@@ -344,7 +346,7 @@ func sampleAudio() -> [String: Any] {
 while let command = readLine() {
     if command == "quit" { break }
     let output: [String: Any]
-    if command == "sample" {
+    if command == "sample" || command == "light" {
         var temperatures = [String: Any]()
         let sensors = readSensors(&temperatures)
         let focusPID: Int32? = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -357,7 +359,7 @@ while let command = readLine() {
             "temperatures": temperatures,
             "battery": sampleBattery(sensors).map { $0 as Any } ?? NSNull(),
             "focusPid": focusPID.map { $0 as Any } ?? NSNull(),
-            "processes": sampleProcesses().map { $0 as Any } ?? NSNull(),
+            "processes": sampleProcesses(light: command == "light").map { $0 as Any } ?? NSNull(),
             "windows": sampleWindows().map { $0 as Any } ?? NSNull()
         ]
     } else {

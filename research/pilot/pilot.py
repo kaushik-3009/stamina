@@ -11,6 +11,7 @@ PLIST = pathlib.Path.home() / 'Library' / 'LaunchAgents' / (LABEL+'.plist')
 DOMAIN = 'gui/'+str(os.getuid())
 DURATION = 72*3600
 INTERVAL = 10
+HYBRID = False
 CONFIG = pathlib.Path('/Library/Application Support/Stamina/helper-config.json')
 CAP = 2*1024**3
 os.umask(0o077)
@@ -151,23 +152,24 @@ def sample_pack(extra):
             pass
     return read_pack()
 
-def detail(bridge):
+def detail(bridge, full=True):
     data={}
     for name,fn in [('vm',memory),('en_bytes',network),
-                    ('probe',lambda:json.loads(subprocess.check_output([str(ROOT/'probe')],input=b'sample\n',timeout=6,stderr=subprocess.DEVNULL).splitlines()[0]))]:
+                    ('probe',lambda:json.loads(subprocess.check_output([str(ROOT/'probe')],input=b'sample\n' if full else b'light\n',timeout=6,stderr=subprocess.DEVNULL).splitlines()[0]))]:
         try:
             data[name]=fn()
         except Exception as e:
             data[name+'_error']=type(e).__name__
     rows = (data.get('probe') or {}).get('processes') or []
     data['ram'] = memory_bytes(data.get('vm',{}))
-    try:
-        data['nettop'] = process_network(subprocess.check_output(
-            ['/usr/bin/nettop','-P','-n','-L','1','-x','-J','bytes_in,bytes_out'],
-            stderr=subprocess.DEVNULL,timeout=2))
-        data['nettop_ts'] = time.time()
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        data['nettop_error'] = type(exc).__name__
+    if full:
+        try:
+            data['nettop'] = process_network(subprocess.check_output(
+                ['/usr/bin/nettop','-P','-n','-L','1','-x','-J','bytes_in,bytes_out'],
+                stderr=subprocess.DEVNULL,timeout=2))
+            data['nettop_ts'] = time.time()
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            data['nettop_error'] = type(exc).__name__
     data['browsers'] = bridge.sample(rows)
     if rows and all('ppid' in row for row in rows):
         data['parents'] = [[row['pid'], row.pop('ppid')] for row in rows]
@@ -192,11 +194,13 @@ def setup(c):
     ''')
     c.commit()
 
-def record(c,ts,pack,extra):
+def record(c,ts,pack,extra,full=True):
     pct,w,ac,ch,t,b=pack
     with c:
         c.execute('INSERT INTO samples VALUES(?,?,?,?,?,?,?)',(ts,pct,w,ac,ch,t,json.dumps(b)))
-        if extra is not None:
+        if HYBRID:
+            hybrid_runtime.hybrid_store.record(c, ts, extra, full)
+        elif extra is not None:
             c.execute('INSERT INTO details VALUES(?,?)',(ts,zlib.compress(json.dumps(extra,separators=(',',':')).encode(),3)))
         c.execute("INSERT OR IGNORE INTO meta VALUES('start',?)",(str(ts),))
 
@@ -211,20 +215,35 @@ def report():
 
 def run():
     with (ROOT/'lock').open('w') as lock:
-        run_locked(lock)
+        callbacks = hybrid_runtime.Callbacks(ROOT) if HYBRID else None
+        try:
+            run_locked(lock, callbacks)
+        finally:
+            if callbacks:
+                callbacks.close()
 
-def run_locked(lock):
+def run_locked(lock, callbacks=None):
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     c=sqlite3.connect(DB,timeout=10)
+    if HYBRID:
+        c.execute("PRAGMA journal_mode=WAL")
     setup(c)
     if (ROOT/'finished').exists():
         c.close()
         return
     with c:
         c.execute('INSERT OR REPLACE INTO meta VALUES(?,?)',('platform',platform.mac_ver()[0]+' '+platform.machine()))
+    if HYBRID:
+        with c:
+            c.execute("INSERT OR IGNORE INTO meta VALUES('duration',?)", (str(DURATION),))
     start=start_ts(c)
     limit=(start or time.time())+DURATION
     bridge = browsers.Bridge(ROOT,limit)
+    if HYBRID:
+        with c:
+            hybrid_runtime.hybrid_store.setup(c)
+        policy = hybrid_runtime.Policy()
+        bridge.on_change = callbacks.browser
     if (ROOT/'tabs.js').exists() and time.time()<limit:
         try:
             bridge.prepare()
@@ -232,16 +251,34 @@ def run_locked(lock):
         except OSError as exc:
             print('Tab extension bridge unavailable',type(exc).__name__,file=sys.stderr,flush=True)
     last_report=0
-    reason='72 hours elapsed'
+    report_thread = None
+    reason=f'{DURATION//3600} hours elapsed' if HYBRID else '72 hours elapsed'
     while time.time()<limit:
         ts=time.time()
-        if shutil.disk_usage(ROOT).free<3*1024**3 or DB.stat().st_size>=CAP:
+        if HYBRID and shutil.disk_usage(ROOT).free < 3*1024**3:
+            time.sleep(min(60, max(0, limit-ts)))
+            continue
+        if DB.stat().st_size>=CAP or (not HYBRID and shutil.disk_usage(ROOT).free<3*1024**3):
             reason='storage guard reached'
             break
         try:
-            extra=detail(bridge) if DB.stat().st_size<CAP*0.95 else {'degraded':'capacity'}
+            full = True
+            if HYBRID:
+                callbacks.ensure()
+                full = policy.due(ts)
+                extra = detail(bridge, full)
+            else:
+                extra=detail(bridge) if DB.stat().st_size<CAP*0.95 else {'degraded':'capacity'}
             pack=sample_pack(extra)
             annotate(pack)
+            if HYBRID:
+                if not full and policy.opener(ts, pack):
+                    full = True
+                    extra = detail(bridge, True)
+                    pack = sample_pack(extra)
+                    annotate(pack)
+                extra['callbacks'] = callbacks.snapshot()
+                pack[-1]['fullDetail'] = full
             extra['monotonic']=time.monotonic()
             extra['duration_s']=time.time()-ts
             extra['collector_cpu_s']=time.process_time()
@@ -250,7 +287,10 @@ def run_locked(lock):
             extra['collector_pid'] = os.getpid()
             extra['collector_peak_bytes'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             extra['child_peak_bytes'] = children.ru_maxrss
-            record(c,ts,pack,extra)
+            record(c,ts,pack,extra,full)
+            if HYBRID:
+                callbacks.acknowledge(extra['callbacks'])
+                policy.commit(ts, pack)
             if start is None:
                 start=ts
                 limit=start+DURATION
@@ -259,13 +299,24 @@ def run_locked(lock):
                 c.execute('INSERT INTO errors VALUES(?,?)',(ts,type(e).__name__))
         if start and ts-last_report>=3600:
             try:
-                report()
+                if HYBRID:
+                    if report_thread is None or not report_thread.is_alive():
+                        import threading
+                        report_thread = threading.Thread(target=report, daemon=True)
+                        report_thread.start()
+                else:
+                    report()
                 last_report=ts
             except Exception:
                 pass
         time.sleep(max(0,min(limit,ts+INTERVAL)-time.time()))
+    if HYBRID:
+        with c:
+            hybrid_runtime.hybrid_store.flush(c)
     c.close()
     (ROOT/'finished').write_text(reason)
+    if report_thread:
+        report_thread.join()
     if start: report()
 
 def status():
@@ -279,6 +330,11 @@ def status():
         if last:
             print('Last sample age (s):',round(time.time()-last),'Battery:',pct,'Percent')
             print('Deadline:',datetime.datetime.fromtimestamp(start_ts(c)+DURATION))
+            if HYBRID:
+                latest = hybrid_runtime.hybrid_store.latest(c)
+                print('Latest detail type', 'full' if latest and latest[2] else 'compact')
+                if (ROOT/'finished').exists(): print((ROOT/'finished').read_text())
+                return
             print('Latest detail fields:',list(json.loads(zlib.decompress(c.execute('SELECT json_zlib FROM details ORDER BY ts DESC LIMIT 1').fetchone()[0]))))
     if (ROOT/'finished').exists(): print((ROOT/'finished').read_text())
     print('Local data:',ROOT)
@@ -303,15 +359,21 @@ def main(action):
     if PLIST.exists(): return status()
     if shutil.disk_usage(ROOT).free<3*1024**3: sys.exit('Free at least 3 GiB before starting.')
     print('Battery preflight:',read_pack()[:5])
-    for name in ('pilot.py','review.py','probe.swift','sensors.h','windows.applescript','browsers.py','tabs.js'):
+    files = ['pilot.py','review.py','probe.swift','sensors.h','windows.applescript','browsers.py','tabs.js']
+    if HYBRID:
+        files.extend(['events.swift','hybrid_runtime.py','hybrid_store.py','hybrid_blocks.py','hybrid_events.py'])
+    for name in files:
         src=pathlib.Path(__file__).resolve().with_name(name)
         if src!=ROOT/name: shutil.copyfile(src,ROOT/name)
-    try:
-        subprocess.run(['xcrun','swiftc','-O','-import-objc-header',str(ROOT/'sensors.h'),str(ROOT/'probe.swift'),'-o',str(ROOT/'probe')],check=True,timeout=120)
-    except (OSError,subprocess.SubprocessError):
-        print('Using reduced process-only fallback without window data.')
+    if HYBRID:
+        hybrid_runtime.build(ROOT)
+    else:
+        try:
+            subprocess.run(['xcrun','swiftc','-O','-import-objc-header',str(ROOT/'sensors.h'),str(ROOT/'probe.swift'),'-o',str(ROOT/'probe')],check=True,timeout=120)
+        except (OSError,subprocess.SubprocessError):
+            print('Using reduced process-only fallback without window data.')
     PLIST.parent.mkdir(parents=True,exist_ok=True)
-    job=dict(Label=LABEL,ProgramArguments=[sys.executable,str(ROOT/'pilot.py'),'run'],
+    job=dict(Label=LABEL,ProgramArguments=[sys.executable,str(ROOT/'pilot.py'),'hybrid-run' if HYBRID else 'run'],
              RunAtLoad=True,KeepAlive={'SuccessfulExit':False},ThrottleInterval=60,
              StandardErrorPath=str(ROOT/'errors.log'))
     PLIST.write_bytes(plistlib.dumps(job))
@@ -327,4 +389,21 @@ def main(action):
                 setup(c)
                 if start_ts(c): return status()
     sys.exit('No sample verified. Check status and errors.log or stop.')
-if __name__=='__main__': main(sys.argv[1] if len(sys.argv)>1 else 'status')
+def cli(action):
+    global ROOT, DB, LABEL, PLIST, HYBRID, hybrid_runtime, DURATION
+    if action.startswith('hybrid-'):
+        if sys.version_info < (3, 14):
+            sys.exit('Hybrid collection requires Python 3.14 with Zstandard.')
+        import hybrid_runtime
+        HYBRID = True
+        DURATION = 7 * 86400
+        ROOT = ROOT.with_name('StaminaPilotHybrid')
+        DB = ROOT/'study.sqlite'
+        LABEL += '.hybrid'
+        PLIST = PLIST.with_name(LABEL+'.plist')
+        action = action.removeprefix('hybrid-')
+    main(action)
+
+
+if __name__ == '__main__':
+    cli(sys.argv[1] if len(sys.argv) > 1 else 'status')

@@ -24,3 +24,10 @@ lock
 finished
 backup.finished
 backup.lock
+StaminaPilotHybrid/
+events
+*.tmp
+*.txt
+*.zst
+*.lock
+*.finished

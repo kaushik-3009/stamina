@@ -69,7 +69,11 @@ class Receiver(BaseHTTPRequestHandler):
         except (ValueError,TypeError,RecursionError):
             self.send_error(400)
             return
-        bridge.latest[name] = (time.time(),rows)
+        previous = bridge.latest.get(name)
+        ts = time.time()
+        bridge.latest[name] = (ts, rows)
+        if bridge.on_change and (previous is None or previous[1] != rows):
+            bridge.on_change(name, ts, rows)
         self.send_response(204)
         self.end_headers()
 
@@ -79,6 +83,7 @@ class Bridge:
         self.root = root
         self.deadline = deadline
         self.latest = {}
+        self.on_change = None
         self.retry = {}
         self.keys = {}
         self.server = None
